@@ -267,6 +267,45 @@ def parse_prompt(prompt):
     if out.get("autopost"):
         out["post_targets"] = targets or ["all"]
 
+    # Zoom effects.
+    if re.search(r"\bno zoom\b|\bwithout zoom\b|\bstatic (?:frame|shot)\b", p):
+        out["zoom"] = "none"
+    elif re.search(r"\bpulse zoom\b|\bzoom pulses?\b", p):
+        out["zoom"] = "pulse"
+    elif re.search(r"\bzoom(?:s|ed|ing)?\b|\bhook zoom\b|\bzoom in\b", p):
+        out["zoom"] = "hook"
+
+    # Motion graphics (lower third, progress bar, animated titles).
+    if re.search(r"\bno motion\b|\bwithout motion\b|\bno (?:lower third|progress bar|animated)\b", p):
+        out["motion"] = False
+    elif re.search(r"\bmotion graphics?\b|\blower third\b|\bprogress bar\b|\banimated titles?\b", p):
+        out["motion"] = True
+
+    # Caption style.
+    if re.search(r"\bmeme (?:captions?|style)\b|\bcaptions? (?:in )?meme (?:style)?\b", p):
+        out["meme_style"] = True
+        out["caption_style"] = "meme"
+    elif re.search(r"\bneon captions?\b", p):
+        out["caption_style"] = "neon"
+    elif re.search(r"\bminimal captions?\b", p):
+        out["caption_style"] = "minimal"
+
+    # Transitions.
+    if re.search(r"\bno transitions?\b|\bwithout transitions?\b", p):
+        out["transition"] = "none"
+    elif re.search(r"\btransitions?\b|\bfade(?:s| in| out)?\b", p):
+        out["transition"] = "fade"
+
+    # Color grading.
+    if re.search(r"\bno color (?:grade|grading)\b|\bneutral (?:color|colours?)\b", p):
+        out["color_grade"] = "none"
+    elif re.search(r"\bcinematic\b", p):
+        out["color_grade"] = "cinematic"
+    elif re.search(r"\bwarm (?:color|tone|grade)?\b|\bwarmth\b", p):
+        out["color_grade"] = "warm"
+    elif re.search(r"\bvibrant\b|\bcolorful\b|\bpunchy\b|\bsaturated\b", p):
+        out["color_grade"] = "vibrant"
+
     # Topic focus ("funny parts", "about pricing").
     focus, label = _parse_focus(p)
     if focus:
@@ -307,6 +346,18 @@ def describe(settings):
     if settings.get("autopost"):
         names = [n for n in settings.get("post_targets", []) if n != "all"]
         items.append("auto-post: " + (", ".join(names) if names else "all connected"))
+    if settings.get("zoom") and settings.get("zoom") != "none":
+        items.append("zoom: " + str(settings["zoom"]))
+    if settings.get("motion"):
+        items.append("motion graphics")
+    if settings.get("caption_style") and settings.get("caption_style") != "default":
+        items.append(settings["caption_style"] + " captions")
+    if settings.get("meme_style"):
+        items.append("meme style")
+    if settings.get("transition") and settings.get("transition") != "none":
+        items.append("fade transitions")
+    if settings.get("color_grade") and settings.get("color_grade") != "none":
+        items.append(settings["color_grade"] + " grade")
     if settings.get("focus"):
         items.append("focus: " + str(settings.get("focus_label") or settings["focus"]))
     if settings.get("title"):
