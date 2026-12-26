@@ -38,6 +38,7 @@ ENV_KEYS = {
 
 STATES = {}
 POLL_SECONDS = 3.0
+RETRY_SECONDS = 1.0
 
 
 class SocialError(Exception):
@@ -64,28 +65,41 @@ def _err(data):
 
 
 def _http(method, url, *, headers=None, data=None, json_body=None, timeout=180):
-    """Run one HTTP request. Return (status, parsed json or text, headers)."""
+    """Run one HTTP request. Return (status, parsed json or text, headers).
+
+    A GET request retries once on a network error or a server error.
+    Other methods do not retry, so a post cannot happen twice by mistake.
+    """
     hdrs = dict(headers or {})
     body = data
     if json_body is not None:
         body = json.dumps(json_body).encode("utf-8")
         hdrs.setdefault("Content-Type", "application/json")
-    req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", "replace")
-            status = resp.status
-            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", "replace")
-        status = e.code
-        resp_headers = {k.lower(): v for k, v in (e.headers or {}).items()}
-    except Exception as e:
-        return 0, str(e), {}
-    try:
-        parsed = json.loads(raw)
-    except Exception:
-        parsed = raw
+    status, parsed, resp_headers = 0, "", {}
+    attempts = 2 if str(method).upper() == "GET" else 1
+    for i in range(attempts):
+        req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8", "replace")
+                status = resp.status
+                resp_headers = {k.lower(): v for k, v in resp.headers.items()}
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "replace")
+            status = e.code
+            resp_headers = {k.lower(): v for k, v in (e.headers or {}).items()}
+        except Exception as e:
+            raw = str(e)
+            status = 0
+            resp_headers = {}
+        try:
+            parsed = json.loads(raw)
+        except Exception:
+            parsed = raw
+        transient = status == 0 or 500 <= status < 600
+        if not transient or i == attempts - 1:
+            break
+        time.sleep(RETRY_SECONDS)
     return status, parsed, resp_headers
 
 
@@ -423,10 +437,47 @@ def _tiktok_info(token):
     return {}
 
 
-def post_tiktok(conn, video_path, title, hashtags, public=True):
+def _tiktok_token(conn):
+    """Return a usable TikTok token. Refresh it when it has expired."""
     token = conn.get("access_token")
-    if not token:
+    expires = float(conn.get("expires_at") or 0)
+    if token and (not expires or expires > time.time() + 60):
+        return token
+    if not conn.get("refresh_token"):
+        if token:
+            return token
         raise SocialError("TikTok is not connected.")
+    cfg = provider_config("tiktok")
+    if not cfg["TIKTOK_CLIENT_KEY"] or not cfg["TIKTOK_CLIENT_SECRET"]:
+        if token:
+            return token
+        raise SocialError("Add TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET so ClipForge can refresh the TikTok sign-in.")
+    status, data, _ = _http(
+        "POST", "https://open.tiktokapis.com/v2/oauth/token/",
+        data=_form({
+            "client_key": cfg["TIKTOK_CLIENT_KEY"],
+            "client_secret": cfg["TIKTOK_CLIENT_SECRET"],
+            "grant_type": "refresh_token",
+            "refresh_token": conn["refresh_token"],
+        }),
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    if status != 200 or not isinstance(data, dict) or "access_token" not in data:
+        if token:
+            return token
+        raise SocialError("TikTok sign-in expired. Connect TikTok again. " + _err(data))
+    saved = load_connections().get("tiktok")
+    if saved and saved.get("refresh_token") == conn.get("refresh_token"):
+        saved["access_token"] = data["access_token"]
+        saved["expires_at"] = time.time() + int(data.get("expires_in", 86400))
+        if data.get("refresh_token"):
+            saved["refresh_token"] = data["refresh_token"]
+        set_connection("tiktok", saved)
+    return data["access_token"]
+
+
+def post_tiktok(conn, video_path, title, hashtags, public=True):
+    token = _tiktok_token(conn)
     info = _tiktok_info(token)
     options = info.get("privacy_level_options") or ["PUBLIC_TO_EVERYONE", "SELF_ONLY"]
     if public and "PUBLIC_TO_EVERYONE" in options:
