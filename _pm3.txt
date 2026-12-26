@@ -1,0 +1,21 @@
+get("transition")
+        items.append((tr if tr != "fade" else "fade") + " transition")
+    if settings.get("color_grade") and settings.get("color_grade") != "none":
+        items.append(settings["color_grade"] + " grade")
+    if settings.get("sound_effect") and settings.get("sound_effect") != "none":
+        items.append("sfx: " + str(settings["sound_effect"]))
+    if settings.get("visual_effect") and settings.get("visual_effect") != "none":
+        items.append("fx: " + str(settings["visual_effect"]))
+    if settings.get("text_animation") and settings.get("text_animation") not in (None, "karaoke", "none"):
+        items.append("text: " + str(settings["text_animation"]))
+    if settings.get("word_zoom"):
+        items.append("word zoom")
+    if settings.get("lower_third"):
+        items.append("lower third")
+    if settings.get("focus"):
+        items.append("focus: " + str(settings.get("focus_label") or settings["focus"]))
+    if settings.get("title"):
+        items.append("title: " + str(settings["title"]))
+    if settings.get("brand_color"):
+        items.append("color " + str(settings["brand_color"]))
+    return items
