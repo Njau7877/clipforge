@@ -1,79 +1,83 @@
-bmciXSA9IEZhbHNlCgpkZWYgZ2VuX21ldGFkYXRhKGNsaXApOgogICAgdGV4dCA9IGNsaXAuZ2V0
-KCJ0ZXh0IiwgIiIpCiAgICBmaXJzdCA9IHRleHQuc3BsaXQoIi4iKVswXVs6ODBdIGlmIHRleHQg
-ZWxzZSAiQ2xpcCIKICAgIHRpdGxlID0gZmlyc3QgaWYgZmlyc3QgZWxzZSAiQ2xpcCIKICAgIHRv
-a3MgPSBzZXQodGV4dC5sb3dlcigpLnNwbGl0KCkpCiAgICB0YWdzID0gWyIjc2hvcnRzIiwgIiN2
-aXJhbCJdCiAgICBmb3IgdyBpbiAoIm1vbmV5IiwgInNlY3JldCIsICJoYWNrIiwgImZpdG5lc3Mi
-LCAidGVjaCIsICJidXNpbmVzcyIsICJtaW5kc2V0Iik6CiAgICAgICAgaWYgdyBpbiB0b2tzOiB0
-YWdzLmFwcGVuZCgiIyIgKyB3KQogICAgdGFncyA9IGxpc3QoZGljdC5mcm9ta2V5cyh0YWdzKSlb
-OjhdCiAgICBkZXNjID0gdGV4dFs6MjAwXSArICgiLi4uIiBpZiBsZW4odGV4dCkgPiAyMDAgZWxz
-ZSAiIikKICAgIGhvb2tzID0gW3RpdGxlXQogICAgaWYgIj8iIGluIHRleHQ6IGhvb2tzLmFwcGVu
-ZCh0ZXh0LnNwbGl0KCI/IilbMF1bOjcwXSArICI/IikKICAgIGhvb2tzLmFwcGVuZCgiSGVyZSdz
-IHdoeTogIiArICh0ZXh0LnNwbGl0KCIuIilbMF1bOjYwXSBpZiB0ZXh0IGVsc2UgInRoaXMgbWF0
-dGVycyIpKQogICAgaG9va3MgPSBsaXN0KGRpY3QuZnJvbWtleXMoW2ggZm9yIGggaW4gaG9va3Mg
-aWYgaF0pKVs6M10KICAgIHJldHVybiB7InRpdGxlIjogdGl0bGUsICJkZXNjcmlwdGlvbiI6IGRl
-c2MsICJoYXNodGFncyI6ICIgIi5qb2luKHRhZ3MpLCAiaG9va192YXJpYW50cyI6IGhvb2tzfQoK
-ZGVmIHVwZGF0ZV9qb2IoamlkLCAqKmt3KToKICAgIHdpdGggSk9CX0xPQ0s6CiAgICAgICAgaWYg
-amlkIGluIEpPQlM6IEpPQlNbamlkXS51cGRhdGUoa3cpCgpkZWYgY2xlYW51cF9vbGRfd29yayht
-YXhfYWdlX2hvdXJzPTMuMCk6CiAgICBjdXRvZmYgPSB0aW1lLnRpbWUoKSAtIG1heF9hZ2VfaG91
-cnMgKiAzNjAwCiAgICB0cnk6CiAgICAgICAgZm9yIGQgaW4gV09SS19ESVIuaXRlcmRpcigpOgog
-ICAgICAgICAgICBpZiBub3QgZC5pc19kaXIoKTogY29udGludWUKICAgICAgICAgICAgdHJ5Ogog
-ICAgICAgICAgICAgICAgaWYgZC5zdGF0KCkuc3RfbXRpbWUgPj0gY3V0b2ZmOiBjb250aW51ZQog
-ICAgICAgICAgICAgICAgd2l0aCBKT0JfTE9DSzoKICAgICAgICAgICAgICAgICAgICBqb2IgPSBK
-T0JTLmdldChkLm5hbWUpCiAgICAgICAgICAgICAgICAgICAgaWYgam9iIGFuZCAoam9iLmdldCgi
-c3RhdHVzIikgbm90IGluICgiZG9uZSIsICJlcnJvciIpIG9yIGpvYi5nZXQoInBvc3RpbmciKSk6
-IGNvbnRpbnVlCiAgICAgICAgICAgICAgICBzaHV0aWwucm10cmVlKGQsIGlnbm9yZV9lcnJvcnM9
-VHJ1ZSkKICAgICAgICAgICAgICAgIHdpdGggSk9CX0xPQ0s6IEpPQlMucG9wKGQubmFtZSwgTm9u
-ZSkKICAgICAgICAgICAgZXhjZXB0IE9TRXJyb3I6IHBhc3MKICAgIGV4Y2VwdCBPU0Vycm9yOiBw
-YXNzCgpkZWYgY2xlYW51cF9qb2JfaW5wdXQoam9iX2Rpcik6CiAgICB0cnk6CiAgICAgICAgZm9y
-IHAgaW4gam9iX2Rpci5pdGVyZGlyKCk6CiAgICAgICAgICAgIGlmIHAuaXNfZmlsZSgpIGFuZCBu
-b3QgcC5uYW1lLnN0YXJ0c3dpdGgoImNsaXAiKToKICAgICAgICAgICAgICAgIHRyeTogcC51bmxp
-bmsoKQogICAgICAgICAgICAgICAgZXhjZXB0IE9TRXJyb3I6IHBhc3MKICAgIGV4Y2VwdCBPU0Vy
-cm9yOiBwYXNzCgpkZWYgcnVuX3RyYW5zY3JpYmVfam9iKHZpZGVvX3BhdGgsIGpvYl9kaXIsIGpp
-ZCk6CiAgICBvdXRfanNvbiA9IGpvYl9kaXIgLyAiX3RyYW5zY3JpcHQuanNvbiIKICAgIGVycl9s
-b2cgPSBqb2JfZGlyIC8gIl90cmFuc2NyaWJlLmxvZyIKICAgIHdvcmtlciA9IEJBU0VfRElSIC8g
-InRyYW5zY3JpYmVfd29ya2VyLnB5IgogICAgdGltZW91dCA9IF9lbnZfaW50KCJDTElQUEVSX1RS
-QU5TQ1JJQkVfVElNRU9VVCIsIDE1MDApCiAgICBleHBpcmVkID0geyJ2IjogRmFsc2V9CiAgICB3
-aXRoIG9wZW4oZXJyX2xvZywgInciLCBlbmNvZGluZz0idXRmLTgiKSBhcyBlcnJmOgogICAgICAg
-IHByb2MgPSBzdWJwcm9jZXNzLlBvcGVuKFtzeXMuZXhlY3V0YWJsZSwgc3RyKHdvcmtlciksIHZp
-ZGVvX3BhdGgsIHN0cihvdXRfanNvbildLCBjd2Q9c3RyKEJBU0VfRElSKSwgc3Rkb3V0PXN1YnBy
-b2Nlc3MuUElQRSwgc3RkZXJyPWVycmYsIHRleHQ9VHJ1ZSkKICAgICAgICBkZWYgX3N0b3AoKToK
-ICAgICAgICAgICAgZXhwaXJlZFsidiJdID0gVHJ1ZQogICAgICAgICAgICB0cnk6IHByb2Mua2ls
-bCgpCiAgICAgICAgICAgIGV4Y2VwdCBFeGNlcHRpb246IHBhc3MKICAgICAgICB0aW1lciA9IHRo
-cmVhZGluZy5UaW1lcih0aW1lb3V0LCBfc3RvcCk7IHRpbWVyLmRhZW1vbiA9IFRydWU7IHRpbWVy
-LnN0YXJ0KCkKICAgICAgICB0cnk6CiAgICAgICAgICAgIGZvciBsaW5lIGluIHByb2Muc3Rkb3V0
-OgogICAgICAgICAgICAgICAgbGluZSA9IGxpbmUuc3RyaXAoKQogICAgICAgICAgICAgICAgaWYg
-bm90IGxpbmU6IGNvbnRpbnVlCiAgICAgICAgICAgICAgICB0cnk6IG1zZyA9IGpzb24ubG9hZHMo
-bGluZSkKICAgICAgICAgICAgICAgIGV4Y2VwdCBFeGNlcHRpb246IGNvbnRpbnVlCiAgICAgICAg
-ICAgICAgICBpZiAicCIgaW4gbXNnOiB1cGRhdGVfam9iKGppZCwgc3RhdHVzPSJ0cmFuc2NyaWJp
-bmciLCBwcm9ncmVzcz0wLjA1ICsgZmxvYXQobXNnWyJwIl0pICogMC4zNSkKICAgICAgICAgICAg
-Y29kZSA9IHByb2Mud2FpdCgpCiAgICAgICAgZmluYWxseTogdGltZXIuY2FuY2VsKCkKICAgIGlm
-IGV4cGlyZWRbInYiXToKICAgICAgICB0cnk6IHByb2Mua2lsbCgpCiAgICAgICAgZXhjZXB0IEV4
-Y2VwdGlvbjogcGFzcwogICAgICAgIHJhaXNlIFJ1bnRpbWVFcnJvcigiVHJhbnNjcmlwdGlvbiB0
-b29rIHRvbyBsb25nIGFuZCB3YXMgc3RvcHBlZC4gVHJ5IGEgc2hvcnRlciB2aWRlby4iKQogICAg
-aWYgY29kZSAhPSAwOgogICAgICAgIHRhaWwgPSAiIgogICAgICAgIHRyeTogdGFpbCA9IGVycl9s
-b2cucmVhZF90ZXh0KGVuY29kaW5nPSJ1dGYtOCIpWy0zMDA6XQogICAgICAgIGV4Y2VwdCBPU0Vy
-cm9yOiBwYXNzCiAgICAgICAgcmFpc2UgUnVudGltZUVycm9yKCJUcmFuc2NyaXB0aW9uIGZhaWxl
-ZC4gIiArIHRhaWwpCiAgICBkYXRhID0ganNvbi5sb2FkcyhvdXRfanNvbi5yZWFkX3RleHQoZW5j
-b2Rpbmc9InV0Zi04IikpCiAgICBmb3IgcCBpbiAob3V0X2pzb24sIGVycl9sb2cpOgogICAgICAg
-IHRyeTogcC51bmxpbmsoKQogICAgICAgIGV4Y2VwdCBPU0Vycm9yOiBwYXNzCiAgICByZXR1cm4g
-ZGF0YS5nZXQoInNlZ21lbnRzIiwgW10pLCBkYXRhLmdldCgiZHVyYXRpb24iLCAwLjApLCBkYXRh
-LmdldCgibGFuZ3VhZ2UiKQoKZGVmIGRldGVjdF9zY2VuZXNfd29ya2VyKHZpZGVvX3BhdGgpOgog
-ICAgd29ya2VyID0gQkFTRV9ESVIgLyAiY3Zfd29ya2VyLnB5IgogICAgciA9IHN1YnByb2Nlc3Mu
-cnVuKFtzeXMuZXhlY3V0YWJsZSwgc3RyKHdvcmtlciksICJzY2VuZXMiLCB2aWRlb19wYXRoXSwg
-Y3dkPXN0cihCQVNFX0RJUiksIGNhcHR1cmVfb3V0cHV0PVRydWUsIHRleHQ9VHJ1ZSwgdGltZW91
-dD05MDApCiAgICBpZiByLnJldHVybmNvZGUgIT0gMDogcmFpc2UgUnVudGltZUVycm9yKChyLnN0
-ZGVyciBvciAic2NlbmUgd29ya2VyIGZhaWxlZCIpWy0zMDA6XSkKICAgIHJldHVybiBqc29uLmxv
-YWRzKHIuc3Rkb3V0IG9yICJbXSIpCgpkZWYgcnVuX3BpcGVsaW5lKGppZCwgdmlkZW9fcGF0aCwg
-ZHVyYXRpb24sIGNvdW50LCB0aXRsZSwgYXNwZWN0LCByZW1vdmVfc2lsZW5jZSwgbm9ybWFsaXpl
-LCBkeW5hbWljLCBhdXRvLCBpbmNsdWRlX2NvbnRleHQsIGNvcnJlY3Rpb25zLCBicmFuZF9jb2xv
-ciwgY2FwdGlvbnM9VHJ1ZSwgY2FwdGlvbl9zaXplPSJub3JtYWwiLCBmb2N1cz0iIiwgb3ZlcnJp
-ZGVzPU5vbmUsIGZpbGw9ImNyb3AiLCBxdWFsaXR5PSI3MjAiLCBjYXB0aW9uX3Bvcz0iYm90dG9t
-IiwgYXV0b3Bvc3Q9RmFsc2UsIHBvc3RfdGFyZ2V0cz1Ob25lLCB6b29tPSJub25lIiwgbW90aW9u
-PUZhbHNlLCB0cmFuc2l0aW9uPSJub25lIiwgY29sb3JfZ3JhZGU9Im5vbmUiLCBjYXB0aW9uX3N0
-eWxlPSJkZWZhdWx0IiwgbWVtZV9zdHlsZT1GYWxzZSwgYnJvbGxfcGF0aD1Ob25lLCBzb3VuZF9l
-ZmZlY3Q9Im5vbmUiLCB2aXN1YWxfZWZmZWN0PSJub25lIik6CiAgICBqb2JfZGlyID0gV09SS19E
-SVIgLyBqaWQ7IGpvYl9kaXIubWtkaXIoZXhpc3Rfb2s9VHJ1ZSkKICAgIG92ZXJyaWRlcyA9IG92
-ZXJyaWRlcyBvciB7fQogICAgdHJ5OgogICAgICAgIGFjcXVpcmVfaGVhdnkoamlkKQogICAgICAg
-IHRyeToKICAgICAgICAgICAgdXBkYXRlX2pvYihqaWQsIHN0YXR1cz0idHJhbnNjcmliaW5nIiwg
-cHJvZ3Jlc3M9MC4wNSwgbWVzc2FnZT0iVHJhbnNjcmliaW5nIGF1ZGlvLi4uIikKICAgICAgICAg
-ICAgc2VnbWVudHMsIGR1ciwgbGFuZyA9IHJ1bl90cmFuc2NyaWJlX2pvYih2aWRlb19wYXRo
+ob_input(job_dir):
+    try:
+        for p in job_dir.iterdir():
+            if p.is_file() and not p.name.startswith("clip"):
+                try: p.unlink()
+                except OSError: pass
+    except OSError: pass
+
+def run_transcribe_job(video_path, job_dir, jid):
+    out_json = job_dir / "_transcript.json"
+    err_log = job_dir / "_transcribe.log"
+    worker = BASE_DIR / "transcribe_worker.py"
+    timeout = _env_int("CLIPPER_TRANSCRIBE_TIMEOUT", 1500)
+    expired = {"v": False}
+    with open(err_log, "w", encoding="utf-8") as errf:
+        proc = subprocess.Popen([sys.executable, str(worker), video_path, str(out_json)], cwd=str(BASE_DIR), stdout=subprocess.PIPE, stderr=errf, text=True)
+        def _stop():
+            expired["v"] = True
+            try: proc.kill()
+            except Exception: pass
+        timer = threading.Timer(timeout, _stop); timer.daemon = True; timer.start()
+        try:
+            for line in proc.stdout:
+                line = line.strip()
+                if not line: continue
+                try: msg = json.loads(line)
+                except Exception: continue
+                if "p" in msg: update_job(jid, status="transcribing", progress=0.05 + float(msg["p"]) * 0.35)
+            code = proc.wait()
+        finally: timer.cancel()
+    if expired["v"]:
+        try: proc.kill()
+        except Exception: pass
+        raise RuntimeError("Transcription took too long and was stopped. Try a shorter video.")
+    if code != 0:
+        tail = ""
+        try: tail = err_log.read_text(encoding="utf-8")[-300:]
+        except OSError: pass
+        raise RuntimeError("Transcription failed. " + tail)
+    data = json.loads(out_json.read_text(encoding="utf-8"))
+    for p in (out_json, err_log):
+        try: p.unlink()
+        except OSError: pass
+    return data.get("segments", []), data.get("duration", 0.0), data.get("language")
+
+def detect_scenes_worker(video_path):
+    worker = BASE_DIR / "cv_worker.py"
+    r = subprocess.run([sys.executable, str(worker), "scenes", video_path], cwd=str(BASE_DIR), capture_output=True, text=True, timeout=900)
+    if r.returncode != 0: raise RuntimeError((r.stderr or "scene worker failed")[-300:])
+    return json.loads(r.stdout or "[]")
+
+def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence, normalize, dynamic, auto, include_context, corrections, brand_color, captions=True, caption_size="normal", focus="", overrides=None, fill="crop", quality="720", caption_pos="bottom", autopost=False, post_targets=None, zoom="none", motion=False, transition="none", color_grade="none", caption_style="default", meme_style=False, broll_path=None, sound_effect="none", visual_effect="none", text_animation="karaoke", word_zoom=False, lower_third=False):
+    job_dir = WORK_DIR / jid; job_dir.mkdir(exist_ok=True)
+    overrides = overrides or {}
+    try:
+        acquire_heavy(jid)
+        try:
+            update_job(jid, status="transcribing", progress=0.05, message="Transcribing audio...")
+            segments, dur, lang = run_transcribe_job(video_path, job_dir, jid)
+        finally: release_heavy()
+        update_job(jid, language=lang)
+        if not segments:
+            update_job(jid, status="error", progress=1.0, message="No speech was found in this video. Try a video with talking.")
+            cleanup_job_input(job_dir); return
+        auto_note = None
+        if auto:
+            try:
+                ap = auto_params(segments, dur)
+                duration = ap["duration"]; count = ap["count"]; aspect = ap["aspect"]
+                remove_silence = ap["remove_silence"]; normalize = ap["normalize"]; dynamic = ap["dynamic"]
+                auto_note = f"Auto: {duration}s clips, {count} of them, {aspect}."
+            except Exception: pass
+        duration = overrides.get("duration", duration); count = overrides.get("count", count); aspect = overrides.get("aspect", aspect)
+        remove_silence = overrides.get("remove_silence", remove_silence); normalize = overrides.get("normalize", normalize); dynamic = overrides.get("dynamic", dynamic)
+        include_context = overrides.get("include_context", include_context); captions = overrides.get("captions", captions); caption_size = overrides.get("caption_size", caption_size)
+        focus = overrides.get("focus", focus); title = overrides.get("title", title); brand_color = overrides.get("brand_color", brand_color)
+        fill = overrides.get("fill", fill); quality = overrides.get("quality", quality); caption_pos = overrides.get("caption_pos", caption_pos)
+        zoom = overrides.get("zoom", zoom); motion = overrides.get("motion", motion); transition = overrides.get("transition", transition)
+        color_grade = overrides.get("color_grade", color_grade); caption_style = overrides.get("caption_style", caption_style); meme_style = overrides.get("meme_style", meme_style)
+        sound_effect = overrides.get("sound_effect", sound_effect); visual_effect = overrides.get("visual_effect", visual_effect)
+        text_animation = overrides.get("text_animation", text_animation); word_zoom = overrides.get("word_zoom", word_zoom); lower_third = overrides.get("lower_third", lower_third)
+        update_job(jid, plan=describe({"count": count, "duration": duration, "aspect": aspect, "captions": captions, "caption_size": caption_size, "remove_silence": remove_silence, "normalize": normalize, "dynamic": dynamic, "include_context": include_context, "fill": fill, "quality": quality, "caption_pos": caption_pos, "zoom": zoom, "motion": motion, "transition": transition, "color_grade": color_grade, "caption_style": caption_style, "meme_style": meme_style, "sound_effect": sound_effect, "visual_effect": visual_effect, "text_animation": text_animation, "word_zoom": word_zoom, "lower_third": lower_third, "autopost": autopost, "post_targets": post_targets, "focus": focus, "title": title, "brand_color": brand_color}), auto_note=auto_note)
+        update_job(jid, status="analyzing", progress=0.45, message=auto_
