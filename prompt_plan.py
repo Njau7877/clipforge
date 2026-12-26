@@ -126,8 +126,9 @@ def parse_prompt(prompt):
         out["aspect"] = "4:5"
     if re.search(r"\b(?:landscape|horizontal|widescreen|16\s*[:x]\s*9)\b", p):
         out["aspect"] = "16:9"
+    posting_word = re.search(r"\b(?:post|publish|upload|share)\w*\b", p)
     if (re.search(r"\byoutube\b", p) and not re.search(r"\bshorts?\b", p)
-            and "aspect" not in out):
+            and "aspect" not in out and not posting_word):
         out["aspect"] = "16:9"
 
     # Length in seconds, or a size word.
@@ -157,6 +158,17 @@ def parse_prompt(prompt):
                  r"(?:captions?|subtitles?|text|words?)\b", p) or re.search(r"\bbig words\b", p):
         out["caption_size"] = "big"
         out.setdefault("captions", True)
+
+    # Caption position: top, middle or bottom.
+    pos_m = re.search(
+        r"\b(top|middle|center|centre|bottom)[- ]?(?:aligned\s+)?(?:captions?|subtitles?|text)\b", p)
+    if not pos_m:
+        pos_m = re.search(
+            r"\b(?:captions?|subtitles?|text)\b[^.,;!?]{0,25}?\b(?:at|on|in|to)\s+"
+            r"(?:the\s+)?(top|middle|center|centre|bottom)\b", p)
+    if pos_m:
+        pos = pos_m.group(1).lower()
+        out["caption_pos"] = "middle" if pos in ("middle", "center", "centre") else pos
 
     # Silence removal.
     if re.search(r"\b(?:keep|leave|include)\s+(?:the\s+)?(?:pauses?|silence|gaps?|breaks?)\b"
@@ -189,6 +201,25 @@ def parse_prompt(prompt):
                    r"(?:face|speaker|subject)|dynamic reframe|auto[- ]?crop)\b", p):
         out["dynamic"] = True
 
+    # Background fill: crop to the subject, or blur-pad the whole frame.
+    if re.search(r"\b(?:no|without|skip)\s+(?:the\s+)?blur\w*\b"
+                 r"|\b(?:sharp|full[- ]?screen|tight)\s+crop\b", p):
+        out["fill"] = "crop"
+    elif re.search(r"\bblur(?:red|ry)?\s+(?:background|bg|fill|pads?|sides?|bars?|edges?)\b"
+                   r"|\bblur (?:the )?(?:background|it)\b"
+                   r"|\bpad(?:ded)? (?:with )?(?:a )?blur\w*\b"
+                   r"|\bfit (?:the )?(?:whole|full) (?:frame|video|picture|image)\b"
+                   r"|\b(?:keep|show) (?:the )?(?:whole|full) (?:frame|video|picture)\b", p):
+        out["fill"] = "blur"
+
+    # Output quality.
+    if re.search(r"\b(?:1080p?|full[- ]?hd|fhd|high[- ]?(?:quality|resolution|res)"
+                 r"|highest quality|sharper)\b", p):
+        out["quality"] = "1080"
+    elif re.search(r"\b(?:720p?|standard (?:quality|resolution|res)|low(?:er)? quality"
+                   r"|small(?:er)? file)\b", p):
+        out["quality"] = "720"
+
     # Context / setup before the payoff.
     if re.search(r"\b(?:no|skip(?: the)?|without(?: the)?|cut(?: the)?)\s+"
                  r"(?:intro|context|setup)\b"
@@ -214,6 +245,27 @@ def parse_prompt(prompt):
         m = re.search(r"\btitle(?:d)?\s*(?:is|:)\s*([^.,;]{2,70})", raw, re.I)
     if m:
         out["title"] = m.group(1).strip()
+
+    # Auto-post to connected platforms.
+    targets = []
+    for key, pat in (("tiktok", r"\btiktok\b"),
+                     ("youtube", r"\byoutube\b"),
+                     ("instagram", r"\binstagram\b|\binsta\b|\breels?\b"),
+                     ("facebook", r"\bfacebook\b|\bfb\b")):
+        if re.search(pat, p):
+            targets.append(key)
+    if re.search(r"\b(?:no|don'?t|do not|skip|without)\s+(?:the\s+)?(?:auto[- ]?)?"
+                 r"(?:post(?:ing)?|publish(?:ing)?)\b", p):
+        out["autopost"] = False
+    elif re.search(r"\b(?:auto[- ]?post\w*|autopost\w*|auto[- ]?publish\w*"
+                   r"|post automatically|publish automatically)\b", p):
+        out["autopost"] = True
+    elif re.search(r"\b(?:post|publish|share)\s+(?:it |them |the clips? |clips? |this |the videos? |videos? )?"
+                   r"(?:automatically\s+)?(?:to|on)\s+(?:my\s+)?(?:tiktok|youtube|instagram|insta|reels?"
+                   r"|facebook|fb|connected|all)\b", p):
+        out["autopost"] = True
+    if out.get("autopost"):
+        out["post_targets"] = targets or ["all"]
 
     # Topic focus ("funny parts", "about pricing").
     focus, label = _parse_focus(p)
@@ -246,6 +298,15 @@ def describe(settings):
         items.append("audio normalized" if settings["normalize"] else "audio as is")
     if "include_context" in settings:
         items.append("include setup" if settings["include_context"] else "skip setup")
+    if settings.get("fill") == "blur":
+        items.append("blur background")
+    if str(settings.get("quality")) == "1080":
+        items.append("1080p")
+    if settings.get("caption_pos") in ("top", "middle"):
+        items.append("captions " + settings["caption_pos"])
+    if settings.get("autopost"):
+        names = [n for n in settings.get("post_targets", []) if n != "all"]
+        items.append("auto-post: " + (", ".join(names) if names else "all connected"))
     if settings.get("focus"):
         items.append("focus: " + str(settings.get("focus_label") or settings["focus"]))
     if settings.get("title"):
