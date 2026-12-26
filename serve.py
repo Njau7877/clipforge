@@ -20,7 +20,7 @@ from starlette.requests import Request
 import uvicorn
 
 from analyze import find_clips, auto_params
-from process import process_clip
+from process import process_clip, probe, ASPECTS
 from prompt_plan import parse_prompt, describe
 import social
 
@@ -30,6 +30,107 @@ WORK_DIR.mkdir(exist_ok=True)
 JOBS = {}
 JOB_LOCK = threading.Lock()
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "https://clipforge-l2yx.onrender.com").rstrip("/")
+
+MAX_ACTIVE_JOBS = 10
+KEEP_FINISHED_JOBS_HOURS = 24.0
+CLEAN_INTERVAL_SEC = 1200
+HEAVY_LOCK = threading.Lock()
+CLEANER_STARTED = False
+
+
+def _env_int(name, default):
+    try:
+        return int(os.environ.get(name, str(default)))
+    except Exception:
+        return default
+
+
+def upload_limit_bytes():
+    return max(1, _env_int("CLIPPER_MAX_UPLOAD_MB", 300)) * 1024 * 1024
+
+
+def min_free_disk_bytes():
+    return max(0, _env_int("CLIPPER_MIN_FREE_MB", 150)) * 1024 * 1024
+
+
+def disk_has_room(extra_bytes=0):
+    try:
+        free = shutil.disk_usage(str(WORK_DIR)).free
+    except OSError:
+        return True
+    return free - extra_bytes >= min_free_disk_bytes()
+
+
+def safe_name(name):
+    """Keep only the base file name so an upload cannot write outside its folder."""
+    base = Path(str(name or "")).name.strip()
+    return base if base not in ("", ".", "..") else "input.mp4"
+
+
+def clamp_int(value, default, lo, hi):
+    try:
+        n = int(value)
+    except Exception:
+        n = default
+    return max(lo, min(hi, n))
+
+
+def active_job_count():
+    with JOB_LOCK:
+        return sum(1 for j in JOBS.values() if j.get("status") not in ("done", "error"))
+
+
+def prune_jobs(max_age_hours=KEEP_FINISHED_JOBS_HOURS):
+    """Forget old finished jobs so memory and the job list stay small."""
+    cutoff = time.time() - max_age_hours * 3600
+    with JOB_LOCK:
+        for jid in list(JOBS):
+            job = JOBS[jid]
+            if job.get("status") in ("done", "error") and not job.get("posting"):
+                if float(job.get("created_at") or 0) < cutoff:
+                    JOBS.pop(jid, None)
+
+
+def merge_posts(old, new):
+    """Combine earlier post results with new ones. New results win for the same clip and platform."""
+    keys = {(r.get("index"), r.get("platform")) for r in new}
+    kept = [r for r in (old or []) if (r.get("index"), r.get("platform")) not in keys]
+    return kept + list(new)
+
+
+def acquire_heavy(jid):
+    """Only one heavy job step at a time keeps memory safe on 512 MB hosts."""
+    if HEAVY_LOCK.acquire(blocking=False):
+        return True
+    update_job(jid, status="queued", message="Waiting for another job to finish...")
+    HEAVY_LOCK.acquire()
+    update_job(jid, status="queued", message="Starting now...")
+    return True
+
+
+def release_heavy():
+    try:
+        HEAVY_LOCK.release()
+    except RuntimeError:
+        pass
+
+
+def start_cleaner():
+    """Clean old work at boot and every 20 minutes so the disk cannot fill up."""
+    global CLEANER_STARTED
+    if CLEANER_STARTED:
+        return
+    CLEANER_STARTED = True
+    cleanup_old_work()
+    prune_jobs()
+
+    def loop():
+        while True:
+            time.sleep(CLEAN_INTERVAL_SEC)
+            cleanup_old_work()
+            prune_jobs()
+
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def clip_public_url(jid, idx):
@@ -57,11 +158,23 @@ def resolve_targets(requested):
 
 
 def run_post(jid, clips, targets):
-    """Post the given clips to the given platforms. Runs in a background thread."""
+    """Post the given clips to the given platforms. Runs in a background thread.
+
+    A clip is never posted twice to the same platform.
+    """
     results = []
     try:
+        with JOB_LOCK:
+            existing = {}
+            for r in JOBS.get(jid, {}).get("posts", []):
+                if r.get("ok"):
+                    existing[(r.get("index"), r.get("platform"))] = r
         for c in clips:
             for p in targets:
+                already = existing.get((c["index"], p))
+                if already:
+                    results.append(already)
+                    continue
                 url = clip_public_url(jid, c["index"])
                 r = social.post_to(p, c["path"], url, c.get("title") or "",
                                    c.get("description") or "", c.get("hashtags") or "",
@@ -70,12 +183,12 @@ def run_post(jid, clips, targets):
                 results.append(r)
                 with JOB_LOCK:
                     if jid in JOBS:
-                        JOBS[jid]["posts"] = list(results)
+                        JOBS[jid]["posts"] = merge_posts(JOBS[jid].get("posts", []), results)
     finally:
         with JOB_LOCK:
             if jid in JOBS:
+                JOBS[jid]["posts"] = merge_posts(JOBS[jid].get("posts", []), results)
                 JOBS[jid]["posting"] = False
-                JOBS[jid]["posts"] = results
 
 
 def gen_metadata(clip):
@@ -104,22 +217,31 @@ def gen_metadata(clip):
 
 def update_job(jid, **kw):
     with JOB_LOCK:
-        JOBS[jid].update(kw)
+        if jid in JOBS:
+            JOBS[jid].update(kw)
 
 
 def cleanup_old_work(max_age_hours=3.0):
-    """Delete old job folders so the small free disk does not fill up."""
+    """Delete old job folders so the small free disk does not fill up.
+
+    A job that is still running keeps its folder. A finished job folder is
+    removed after the age limit, and its job record goes with it.
+    """
     cutoff = time.time() - max_age_hours * 3600
     try:
         for d in WORK_DIR.iterdir():
             if not d.is_dir():
                 continue
-            with JOB_LOCK:
-                if d.name in JOBS:
-                    continue
             try:
-                if d.stat().st_mtime < cutoff:
-                    shutil.rmtree(d, ignore_errors=True)
+                if d.stat().st_mtime >= cutoff:
+                    continue
+                with JOB_LOCK:
+                    job = JOBS.get(d.name)
+                    if job and (job.get("status") not in ("done", "error") or job.get("posting")):
+                        continue
+                shutil.rmtree(d, ignore_errors=True)
+                with JOB_LOCK:
+                    JOBS.pop(d.name, None)
             except OSError:
                 pass
     except OSError:
@@ -144,23 +266,45 @@ def run_transcribe_job(video_path, job_dir, jid):
     out_json = job_dir / "_transcript.json"
     err_log = job_dir / "_transcribe.log"
     worker = BASE_DIR / "transcribe_worker.py"
+    timeout = _env_int("CLIPPER_TRANSCRIBE_TIMEOUT", 1500)
+    expired = {"v": False}
     with open(err_log, "w", encoding="utf-8") as errf:
         proc = subprocess.Popen(
             [sys.executable, str(worker), video_path, str(out_json)],
             cwd=str(BASE_DIR), stdout=subprocess.PIPE, stderr=errf, text=True,
         )
-        for line in proc.stdout:
-            line = line.strip()
-            if not line:
-                continue
+
+        def _stop():
+            expired["v"] = True
             try:
-                msg = json.loads(line)
+                proc.kill()
             except Exception:
-                continue
-            if "p" in msg:
-                update_job(jid, status="transcribing",
-                           progress=0.05 + float(msg["p"]) * 0.35)
-        code = proc.wait()
+                pass
+
+        timer = threading.Timer(timeout, _stop)
+        timer.daemon = True
+        timer.start()
+        try:
+            for line in proc.stdout:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except Exception:
+                    continue
+                if "p" in msg:
+                    update_job(jid, status="transcribing",
+                               progress=0.05 + float(msg["p"]) * 0.35)
+            code = proc.wait()
+        finally:
+            timer.cancel()
+    if expired["v"]:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+        raise RuntimeError("Transcription took too long and was stopped. Try a shorter video.")
     if code != 0:
         tail = ""
         try:
@@ -195,9 +339,18 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
     job_dir.mkdir(exist_ok=True)
     overrides = overrides or {}
     try:
-        update_job(jid, status="transcribing", progress=0.05, message="Transcribing audio...")
-        segments, dur, lang = run_transcribe_job(video_path, job_dir, jid)
+        acquire_heavy(jid)
+        try:
+            update_job(jid, status="transcribing", progress=0.05, message="Transcribing audio...")
+            segments, dur, lang = run_transcribe_job(video_path, job_dir, jid)
+        finally:
+            release_heavy()
         update_job(jid, language=lang)
+        if not segments:
+            update_job(jid, status="error", progress=1.0,
+                       message="No speech was found in this video. Try a video with talking.")
+            cleanup_job_input(job_dir)
+            return
         auto_note = None
         if auto:
             try:
@@ -247,6 +400,7 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
                            context_sec=4.0 if include_context else 0.0, focus=focus)
         if not clips:
             update_job(jid, status="error", progress=1.0, message="No clips found.")
+            cleanup_job_input(job_dir)
             return
         # candidate review gate: wait for user approval
         update_job(jid, status="review", progress=0.5,
@@ -275,6 +429,7 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
             clips_to_process = [c for c in JOBS[jid]["_clips"] if c["index"] in approved]
         if not clips_to_process:
             update_job(jid, status="error", progress=1.0, message="No clips approved.")
+            cleanup_job_input(job_dir)
             return
         update_job(jid, status="processing", progress=0.55,
                    message=f"Cutting {len(clips_to_process)} clips...")
@@ -311,10 +466,14 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
 
         from concurrent.futures import ThreadPoolExecutor
         # One clip at a time keeps memory low enough for 512 MB hosts.
-        with ThreadPoolExecutor(max_workers=1) as ex:
-            futures = [ex.submit(worker, i, c) for i, c in enumerate(clips_to_process)]
-            for i, f in enumerate(futures):
-                done[i] = f.result()
+        acquire_heavy(jid)
+        try:
+            with ThreadPoolExecutor(max_workers=1) as ex:
+                futures = [ex.submit(worker, i, c) for i, c in enumerate(clips_to_process)]
+                for i, f in enumerate(futures):
+                    done[i] = f.result()
+        finally:
+            release_heavy()
         done = [d for d in done if d]
         update_job(jid, status="done", progress=1.0, message="Done.",
                    done=done, clip_count=len(done))
@@ -335,6 +494,7 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
         return
     except Exception as e:
         update_job(jid, status="error", progress=1.0, message=str(e)[:300])
+        cleanup_job_input(job_dir)
         with JOB_LOCK:
             for k in ("_clips", "_params", "_review_event", "approved", "candidates"):
                 JOBS[jid].pop(k, None)
@@ -342,12 +502,16 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
 
 async def create_job(request: Request):
     cleanup_old_work()
+    prune_jobs()
+    if active_job_count() >= MAX_ACTIVE_JOBS:
+        return JSONResponse({"error": "ClipForge is busy right now. Wait a few minutes and try again."},
+                            status_code=429)
     form = await request.form()
     auto = form.get("auto") == "on"
     include_context = form.get("include_context") == "on"
-    duration = int(form.get("duration", 30))
-    count = int(form.get("count", 5))
-    title = form.get("title", "").strip() or None
+    duration = clamp_int(form.get("duration", 30), 30, 5, 180)
+    count = clamp_int(form.get("count", 5), 5, 1, 10)
+    title = (form.get("title", "") or "").strip()[:100] or None
     aspect = form.get("aspect", "9:16")
     remove_silence = form.get("remove_silence") == "on"
     normalize = form.get("normalize") == "on"
@@ -359,9 +523,11 @@ async def create_job(request: Request):
     prompt = form.get("prompt", "").strip()
     overrides = parse_prompt(prompt)
     # The typed or spoken request wins over the form.
-    duration = overrides.get("duration", duration)
-    count = overrides.get("count", count)
+    duration = clamp_int(overrides.get("duration", duration), duration, 5, 180)
+    count = clamp_int(overrides.get("count", count), count, 1, 10)
     aspect = overrides.get("aspect", aspect)
+    if aspect not in ASPECTS:
+        aspect = "9:16"
     remove_silence = overrides.get("remove_silence", remove_silence)
     normalize = overrides.get("normalize", normalize)
     dynamic = overrides.get("dynamic", dynamic)
@@ -369,7 +535,11 @@ async def create_job(request: Request):
     captions = overrides.get("captions", captions)
     caption_size = overrides.get("caption_size", caption_size)
     title = overrides.get("title", title)
+    if title:
+        title = str(title)[:100]
     brand_color = overrides.get("brand_color", brand_color)
+    if brand_color and not (str(brand_color).startswith("#") and len(str(brand_color)) == 7):
+        brand_color = None
     focus = overrides.get("focus", "")
     fill = overrides.get("fill", form.get("fill", "crop"))
     quality = overrides.get("quality", form.get("quality", "720"))
@@ -388,24 +558,60 @@ async def create_job(request: Request):
     job_dir.mkdir(exist_ok=True)
     video_path = None
     if upload and getattr(upload, "filename", None):
-        video_path = str(job_dir / upload.filename)
+        if not disk_has_room():
+            shutil.rmtree(job_dir, ignore_errors=True)
+            return JSONResponse({"error": "The server is low on disk space. Try again later."},
+                                status_code=507)
+        video_path = str(job_dir / safe_name(upload.filename))
+        total = 0
+        limit = upload_limit_bytes()
+        too_big = False
         with open(video_path, "wb") as f:
             while True:
                 chunk = await upload.read(1024 * 1024)
                 if not chunk:
                     break
+                total += len(chunk)
+                if total > limit:
+                    too_big = True
+                    break
                 f.write(chunk)
+        if too_big:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            return JSONResponse({"error": f"That file is too large. The limit is {limit // (1024 * 1024)} MB."},
+                                status_code=413)
+        if total == 0:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            return JSONResponse({"error": "The file is empty."}, status_code=400)
     elif url:
+        if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+            shutil.rmtree(job_dir, ignore_errors=True)
+            return JSONResponse({"error": "Paste a full link that starts with http:// or https://."},
+                                status_code=400)
         video_path = str(job_dir / "input.mp4")
-        import subprocess
-        subprocess.run(["yt-dlp", "-f", "best[ext=mp4]/best", "-o", video_path, url],
-                       check=True, capture_output=True)
+        try:
+            subprocess.run(["yt-dlp", "--no-playlist", "-f", "best[ext=mp4]/best",
+                            "-o", video_path, url], check=True, capture_output=True, timeout=600)
+        except Exception:
+            shutil.rmtree(job_dir, ignore_errors=True)
+            return JSONResponse({"error": "Could not get the video from that link. Check the link and try again."},
+                                status_code=400)
     else:
+        shutil.rmtree(job_dir, ignore_errors=True)
         return JSONResponse({"error": "no input"}, status_code=400)
+    try:
+        info = probe(video_path)
+        ok_video = int(info.get("width", 0)) > 0 and int(info.get("height", 0)) > 0
+    except Exception:
+        ok_video = False
+    if not ok_video:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        return JSONResponse({"error": "This file is not a playable video."}, status_code=400)
     with JOB_LOCK:
         JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0,
                       "message": "Queued.", "clips": [], "done": [], "clip_count": 0,
                       "posting": False, "posts": [], "post_note": None,
+                      "created_at": time.time(),
                       "prompt": prompt or None, "plan": describe(overrides)}
     threading.Thread(target=run_pipeline, args=(jid, video_path, duration, count, title,
                      aspect, remove_silence, normalize, dynamic, auto, include_context,
@@ -460,7 +666,7 @@ async def download_thumb(request: Request):
     if not job or job.get("status") != "done":
         return JSONResponse({"error": "not ready"}, status_code=404)
     for d in job.get("done", []):
-        if str(d["index"]) == str(idx) and d.get("thumb"):
+        if str(d["index"]) == str(idx) and d.get("thumb") and os.path.exists(d["thumb"]):
             return FileResponse(d["thumb"], media_type="image/jpeg")
     return JSONResponse({"error": "not found"}, status_code=404)
 
@@ -473,7 +679,7 @@ async def download_clip(request: Request):
     if not job or job.get("status") != "done":
         return JSONResponse({"error": "not ready"}, status_code=404)
     for d in job.get("done", []):
-        if str(d["index"]) == str(idx):
+        if str(d["index"]) == str(idx) and os.path.exists(d["path"]):
             return FileResponse(d["path"], filename=f"clip_{idx}.mp4", media_type="video/mp4")
     return JSONResponse({"error": "clip not found"}, status_code=404)
 
@@ -486,10 +692,13 @@ async def download_zip(request: Request):
         return JSONResponse({"error": "not ready"}, status_code=404)
     job_dir = WORK_DIR / jid
     zip_path = job_dir / "clips.zip"
-    if not zip_path.exists():
-        with zipfile.ZipFile(zip_path, "w") as z:
-            for d in job.get("done", []):
-                z.write(d["path"], arcname=f"clip_{d['index']}.mp4")
+    try:
+        if not zip_path.exists():
+            with zipfile.ZipFile(zip_path, "w") as z:
+                for d in job.get("done", []):
+                    z.write(d["path"], arcname=f"clip_{d['index']}.mp4")
+    except OSError:
+        return JSONResponse({"error": "Clips are no longer on disk. Make a new job."}, status_code=404)
     return FileResponse(str(zip_path), filename="clips.zip", media_type="application/zip")
 
 
@@ -511,7 +720,7 @@ async def readyz(request: Request):
 
 
 async def version(request: Request):
-    return JSONResponse({"name": "clipper", "version": "1.3.0"})
+    return JSONResponse({"name": "clipper", "version": "1.4.0"})
 
 
 async def connections(request: Request):
@@ -590,7 +799,7 @@ async def post_clips(request: Request):
     with JOB_LOCK:
         JOBS[jid]["posting"] = True
         JOBS[jid]["posts"] = [r for r in JOBS[jid].get("posts", [])
-                              if r.get("index") not in posted_idx]
+                              if r.get("ok") or r.get("index") not in posted_idx]
         JOBS[jid]["post_note"] = None
     threading.Thread(target=run_post, args=(jid, clips, targets), daemon=True).start()
     return JSONResponse({"ok": True, "started": True, "platforms": targets,
@@ -680,7 +889,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <div class="wrap">
 <header>
 <div class="logo">Clip<span>Forge</span></div>
-<span class="badge">v1.3 · better video + auto-post</span>
+<span class="badge">v1.4 · stable + auto-post</span>
 </header>
 <div class="hero">
 <h1>Turn long videos into <span class="grad">viral clips</span> automatically</h1>
@@ -817,7 +1026,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <div class="feat"><b>Caption place</b> top, middle or bottom</div>
 <div class="feat"><b>Auto-post</b> YouTube, TikTok, IG, Facebook</div>
 </div>
-<p style="color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6">No real orders, no profit promises. Runs on CPU. Heavy videos may take a few minutes.</p>
+<p style="color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6">No real orders, no profit promises. Runs on CPU. Heavy videos may take a few minutes. One job runs at a time. Upload limit is 300 MB.</p>
 </div>
 </div>
 <div class="card" style="margin-top:24px" id="connect">
@@ -1012,6 +1221,8 @@ form.addEventListener('submit',async e=>{
 </body>
 </html>"""
 
+
+start_cleaner()
 
 routes = [
     Route("/", index),
