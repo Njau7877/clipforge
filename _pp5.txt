@@ -1,0 +1,87 @@
+s.append({"word": wd, "start": w["start"] - base,
+                      "end": w["end"] - base, "prob": w.get("prob", 1)})
+
+    # 1+2. cut from the source and crop/reframe in the same pass
+    reframed = reframe_clip(src_video, clip["start"], clip["end"], aspect,
+                            dynamic, out_dir, idx, fill=fill, quality=quality)
+    ow, oh = out_size(aspect, quality)
+    crf = crf_for(quality)
+
+    # 3. silence removal. Move caption times to match the new timeline.
+    if remove_silence_flag:
+        silenced = os.path.join(out_dir, f"clip_{idx}_silenced.mp4")
+        try:
+            new_reframed, keeps, changed = remove_silence_cut(reframed, silenced)
+            reframed = new_reframed
+            if changed and keeps:
+                moved = []
+                for w in words:
+                    s2 = map_time(w["start"], keeps)
+                    e2 = map_time(w["end"], keeps)
+                    if e2 <= s2:
+                        e2 = s2 + 0.01
+                    moved.append({"word": w["word"], "start": s2, "end": e2,
+                                  "prob": w["prob"]})
+                words = moved
+        except Exception:
+            pass
+
+    # 3b. optional B-roll overlay
+    if broll_path:
+        broll_out = os.path.join(out_dir, f"clip_{idx}_broll.mp4")
+        try:
+            reframed = overlay_broll(reframed, broll_path, broll_out)
+        except Exception:
+            pass
+
+    # 4+5. captions and audio normalize in one final pass
+    ass_path = os.path.join(out_dir, f"clip_{idx}.ass")
+    final = os.path.join(out_dir, f"clip_{idx}_final.mp4")
+    if captions:
+        hook_title = title[:70] if title else None
+        accent = "&H00FFFF00"
+        if brand_color:
+            hc = brand_color.lstrip("#")
+            if len(hc) == 6:
+                r, g, b = hc[0:2], hc[2:4], hc[4:6]
+                accent = "&H00" + b + g + r
+        make_ass(words, ass_path, title=hook_title, accent=accent,
+                 big=(caption_size == "big"), caption_pos=caption_pos, res=(ow, oh),
+                 caption_style=caption_style, meme_style=meme_style,
+                 text_animation=text_animation)
+        finish_clip(reframed, final, ass_path=ass_path, normalize=normalize, crf=crf,
+                    zoom=zoom, motion=motion, transition=transition,
+                    color_grade=color_grade, title=hook_title, ow=ow, oh=oh,
+                    duration=float(clip.get("end", 0) - clip.get("start", 0) or 10),
+                    sound_effect=sound_effect, visual_effect=visual_effect,
+                    word_zoom=word_zoom, lower_third=lower_third,
+                    meme_overlay=meme_overlay, brand_hex=brand_color)
+    elif normalize or zoom != "none" or motion or transition != "none" or color_grade != "none":
+        finish_clip(reframed, final, ass_path=None, normalize=normalize, crf=crf,
+                    zoom=zoom, motion=motion, transition=transition,
+                    color_grade=color_grade, title=title, ow=ow, oh=oh,
+                    duration=float(clip.get("end", 0) - clip.get("start", 0) or 10),
+                    sound_effect=sound_effect, visual_effect=visual_effect,
+                    word_zoom=word_zoom, lower_third=lower_third,
+                    meme_overlay=meme_overlay, brand_hex=brand_color)
+    else:
+        run_ffmpeg(["-i", reframed, "-c", "copy", "-movflags", "+faststart", final])
+
+    # cleanup intermediates
+    for fn in os.listdir(out_dir):
+        if (fn.startswith(f"clip_{idx}_") or fn.startswith(f"_rf_{idx}_")
+                or fn.startswith(f"_ks_")) \
+                and fn != f"clip_{idx}_final.mp4" and not fn.endswith(".jpg"):
+            try:
+                os.remove(os.path.join(out_dir, fn))
+            except OSError:
+                pass
+    try:
+        os.remove(ass_path)
+    except OSError:
+        pass
+    try:
+        make_thumbnail(final, os.path.join(out_dir, f"clip_{idx}.jpg"), 1.0)
+    except Exception:
+        pass
+    return final
