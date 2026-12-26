@@ -1,11 +1,9 @@
 """Scene change detection to snap clip boundaries to visual cuts."""
-import subprocess
-import cv2
-import numpy as np
 
 
 def detect_scenes(video_path, threshold=0.35, sample_every=5):
     """Return list of scene-cut timestamps (seconds)."""
+    import cv2
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         return []

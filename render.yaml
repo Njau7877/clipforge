@@ -7,6 +7,8 @@ services:
     healthCheckPath: /healthz
     envVars:
       - key: CLIPPER_MODEL
-        value: base
+        value: tiny
+      - key: CLIPPER_THREADS
+        value: "1"
       - key: PYTHON_VERSION
         value: "3.12"
