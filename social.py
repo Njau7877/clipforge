@@ -15,6 +15,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).parent
 DATA_DIR = Path(os.environ.get("CLIPPER_DATA_DIR", str(BASE_DIR / "data")))
 CONN_FILE = DATA_DIR / "connections.json"
+ACCOUNTS_FILE = DATA_DIR / "accounts.json"
 
 GRAPH = "https://graph.facebook.com/v27.0"
 RUP_HOST = "https://rupload.facebook.com/video-upload/v27.0"
@@ -79,8 +80,12 @@ def _http(method, url, *, headers=None, data=None, json_body=None, timeout=180):
     attempts = 2 if str(method).upper() == "GET" else 1
     for i in range(attempts):
         req = urllib.request.Request(url, data=body, headers=hdrs, method=method)
+        pu = _proxy_url()
+        opener = (urllib.request.build_opener(urllib.request.ProxyHandler({"http": pu, "https": pu}))
+                  if pu else None)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            handle = opener.open(req, timeout=timeout) if opener else urllib.request.urlopen(req, timeout=timeout)
+            with handle as resp:
                 raw = resp.read().decode("utf-8", "replace")
                 status = resp.status
                 resp_headers = {k.lower(): v for k, v in resp.headers.items()}
@@ -142,8 +147,84 @@ def drop_connection(platform):
         save_connections(conns)
 
 
+def load_accounts():
+    try:
+        data = json.loads(ACCOUNTS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_accounts(data):
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = ACCOUNTS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, ACCOUNTS_FILE)
+
+
+def list_accounts(platform):
+    """Return saved accounts for a platform, including the active one."""
+    out = []
+    stored = load_accounts().get(platform, {})
+    for name, conn in stored.items():
+        if isinstance(conn, dict):
+            out.append({"name": name, "account": conn.get("account", ""),
+                        "connected": bool(conn)})
+    active = load_connections().get(platform)
+    if isinstance(active, dict) and active:
+        active_name = active.get("_account_name") or "default"
+        if not any(a["name"] == active_name for a in out):
+            out.insert(0, {"name": active_name, "account": active.get("account", ""),
+                           "connected": True})
+    return out
+
+
+def add_account(platform, name, data):
+    """Save an extra account for a platform without overwriting the active one."""
+    if not name:
+        name = data.get("account") or "account"
+    accs = load_accounts()
+    accs.setdefault(platform, {})[str(name)] = data
+    save_accounts(accs)
+
+
+def switch_account(platform, name):
+    """Make a saved account the active one."""
+    if name == "default":
+        return True
+    stored = load_accounts().get(platform, {})
+    if name not in stored:
+        return False
+    conn = dict(stored[name])
+    conn["_account_name"] = name
+    set_connection(platform, conn)
+    return True
+
+
+def remove_account(platform, name):
+    accs = load_accounts()
+    if platform in accs and name in accs[platform]:
+        accs[platform].pop(name, None)
+        save_accounts(accs)
+        return True
+    return False
+
+
 def _env(name):
     return os.environ.get(name, "").strip()
+
+
+def _proxy_url():
+    """Return a proxy URL if one is set. Keeps work traffic off the home IP."""
+    for name in ("CLIPPER_PROXY_URL", "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+        v = os.environ.get(name, "").strip()
+        if v:
+            return v
+    return ""
 
 
 def provider_config(platform):
@@ -278,7 +359,9 @@ def exchange_code(platform, code, state):
         if status == 200 and isinstance(info, dict) and info.get("items"):
             name = info["items"][0].get("snippet", {}).get("title") or name
         conn["account"] = name
+        conn["_account_name"] = name
         set_connection("youtube", conn)
+        add_account("youtube", name, conn)
         return ["youtube"]
 
     if platform == "tiktok":
@@ -301,13 +384,16 @@ def exchange_code(platform, code, state):
         if status == 200 and isinstance(info, dict):
             user = (info.get("data") or {}).get("user") or {}
             name = user.get("username") or user.get("display_name") or name
-        set_connection("tiktok", {
+        tiktok_conn = {
             "access_token": data["access_token"],
             "refresh_token": data.get("refresh_token", ""),
             "open_id": data.get("open_id", ""),
             "expires_at": time.time() + int(data.get("expires_in", 86400)),
             "account": name,
-        })
+            "_account_name": name,
+        }
+        set_connection("tiktok", tiktok_conn)
+        add_account("tiktok", name, tiktok_conn)
         return ["tiktok"]
 
     # Meta: one login connects the Facebook Page and its linked Instagram account.
@@ -344,18 +430,24 @@ def exchange_code(platform, code, state):
         raise SocialError("This login cannot manage a Facebook Page.")
     page_token = page["access_token"]
     connected = []
-    set_connection("facebook", {
+    fb_name = page.get("name", "Facebook Page")
+    fb_conn = {
         "access_token": page_token, "page_id": page["id"],
-        "account": page.get("name", "Facebook Page"),
-    })
+        "account": fb_name, "_account_name": fb_name,
+    }
+    set_connection("facebook", fb_conn)
+    add_account("facebook", fb_name, fb_conn)
     connected.append("facebook")
     ig = page.get("instagram_business_account") or {}
     if ig.get("id"):
-        set_connection("instagram", {
+        ig_name = ig.get("username") or "Instagram account"
+        ig_conn = {
             "access_token": page_token, "user_id": ig["id"],
-            "account": ig.get("username") or "Instagram account",
-            "page_id": page["id"],
-        })
+            "account": ig_name, "page_id": page["id"],
+            "_account_name": ig_name,
+        }
+        set_connection("instagram", ig_conn)
+        add_account("instagram", ig_name, ig_conn)
         connected.append("instagram")
     return connected
 
