@@ -169,4 +169,4 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False,
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
         f"Style: Default,{font},{fs_main},{primary},{accent},{outline_color},&H80000000,-1,0,0,0,100,100,0,0,1,{outline},{shadow},{cap_align},{side},{side},{cap_margin},1",
-        f"Style: Title,{font},{fs_title},{accent},{primary},
+        f"Style: Title,{font},{fs_title},{accent},{primary},{
