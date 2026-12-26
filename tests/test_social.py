@@ -1,4 +1,4 @@
-import sys, os
+import sys, os, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import social
 
@@ -271,3 +271,69 @@ def test_post_to_not_connected(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
     r = social.post_to("youtube", "/nope.mp4", "u", "t", "d", "#h")
     assert r["ok"] is False and "not connected" in r["message"].lower()
+
+
+def test_tiktok_token_refresh(monkeypatch, tmp_path):
+    _isolate(monkeypatch, tmp_path)
+    monkeypatch.setenv("TIKTOK_CLIENT_KEY", "k")
+    monkeypatch.setenv("TIKTOK_CLIENT_SECRET", "s")
+    social.set_connection("tiktok", {"access_token": "old", "refresh_token": "r1",
+                                     "open_id": "o", "expires_at": time.time() - 10,
+                                     "account": "me"})
+    f = tmp_path / "clip.mp4"
+    f.write_bytes(b"x" * 10)
+    calls = []
+
+    def fake(method, u, **kw):
+        calls.append((method, u, kw))
+        if u.endswith("/oauth/token/"):
+            return 200, {"access_token": "newtok", "expires_in": 86400, "refresh_token": "r2"}, {}
+        if "creator_info" in u:
+            assert kw["headers"]["Authorization"] == "Bearer newtok"
+            return 200, {"data": {"privacy_level_options": ["SELF_ONLY"]}}, {}
+        if "video/init" in u:
+            return 200, {"data": {"publish_id": "p", "upload_url": "https://up/t"},
+                         "error": {"code": "ok"}}, {}
+        if u == "https://up/t":
+            return 201, "", {}
+        return 404, {}, {}
+
+    monkeypatch.setattr(social, "_http", fake)
+    r = social.post_to("tiktok", str(f), "u", "T", "", "#a")
+    assert r["ok"] is True
+    saved = social.get_connection("tiktok")
+    assert saved["access_token"] == "newtok" and saved["refresh_token"] == "r2"
+    refresh = [c for c in calls if c[1].endswith("/oauth/token/")][0]
+    assert refresh[2]["data"].decode().find("grant_type=refresh_token") >= 0
+
+
+def test_http_get_retries_once_on_network_error(monkeypatch):
+    attempts = {"n": 0}
+
+    class FakeResp:
+        status = 200
+        headers = {"Content-Type": "application/json"}
+
+        def read(self):
+            return b'{"ok": true}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise OSError("network down")
+        return FakeResp()
+
+    monkeypatch.setattr(social.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(social, "RETRY_SECONDS", 0)
+    st, data, _ = social._http("GET", "https://example.test/x")
+    assert st == 200 and data == {"ok": True} and attempts["n"] == 2
+    # POST does not retry, so a post cannot happen twice by mistake.
+    attempts["n"] = 0
+    st, data, _ = social._http("POST", "https://example.test/x", json_body={"a": 1})
+    assert st == 0 and attempts["n"] == 1
