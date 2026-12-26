@@ -102,6 +102,7 @@ def transcribe(video_path, progress=None):
                 segments, info = model.transcribe(
                     chunk, beam_size=int(os.environ.get("CLIPPER_BEAM", "1")),
                     word_timestamps=True, vad_filter=False,
+                    condition_on_previous_text=False,
                 )
                 if detected_lang is None:
                     detected_lang = getattr(info, "language", None)
