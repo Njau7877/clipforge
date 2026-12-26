@@ -1,0 +1,141 @@
+
+        vf_parts.append("noise=alls=25:allf=t,eq=saturation=1.6:contrast=1.2")
+    elif visual_effect == "rgb":
+        vf_parts.append("rgbashift=rh=8:bh=-8:rv=4:bv=-4")
+    elif visual_effect == "pulse":
+        vf_parts.append("eq=saturation='1+0.4*sin(2*PI*t*2)':brightness='0.06*sin(2*PI*t*2)'")
+    # color grade
+    if color_grade == "vibrant":
+        vf_parts.append("eq=saturation=1.25:contrast=1.1:brightness=0.02")
+    elif color_grade == "cinematic":
+        vf_parts.append("eq=saturation=0.85:contrast=1.15:brightness=-0.03")
+    elif color_grade == "warm":
+        vf_parts.append("eq=saturation=1.1:contrast=1.05:brightness=0.03")
+    # motion graphics: lower-third title + progress bar
+    if motion:
+        # progress bar (text lower-third is handled by the hook title in captions)
+        vf_parts.append(
+            f"drawbox=x=0:y=ih-12:w='iw*t/{max(0.1,duration)}':h=8:color=cyan@0.9:t=fill"
+        )
+    # branded lower-third bar
+    if lower_third:
+        bar = (brand_hex or "0x22d3ee").replace("#", "0x")
+        bw = int((ow or 720) * 0.62)
+        bh = max(48, int((oh or 1280) * 0.075))
+        bx = int((ow or 720) * 0.05)
+        by = int((oh or 1280) * 0.72)
+        vf_parts.append(
+            f"drawbox=x={bx}:y={by}:w={bw}:h={bh}:color={bar}@0.92:t=fill"
+        )
+    # captions (ass) last before fade so text stays on top
+    if ass_path:
+        escaped = ass_path.replace("\\", "/").replace(":", "\\:")
+        vf_parts.append(f"ass='{escaped}'")
+    # transition fade in/out
+    if transition == "fade":
+        vf_parts.append(f"fade=t=in:st=0:d=0.4,fade=t=out:st={max(0,duration-0.4):.2f}:d=0.4")
+    elif transition == "slide":
+        vf_parts.append(f"fade=t=in:st=0:d=0.3:color=black")
+        vf_parts.append(f"crop=iw:ih-40:0:20,scale={ow}:{oh}")
+    elif transition == "wipe":
+        vf_parts.append(f"fade=t=in:st=0:d=0.5:color=white")
+    elif transition == "zoom":
+        vf_parts.append(
+            f"zoompan=z='if(lt(on,15),1+0.02*on,1.3)':"
+            f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={ow}x{oh}:fps=30")
+
+    args = ["-i", src]
+    if vf_parts:
+        args += ["-vf", ",".join(vf_parts),
+                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
+                 "-pix_fmt", "yuv420p"]
+    elif ass_path is None:
+        args += ["-c:v", "copy"]
+    else:
+        # ass present but no other effects already handled above; fallback
+        escaped = ass_path.replace("\\", "/").replace(":", "\\:")
+        args += ["-vf", f"ass='{escaped}'",
+                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
+                 "-pix_fmt", "yuv420p"]
+    if normalize:
+        args += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                 "-c:a", "aac", "-b:a", "128k"]
+    else:
+        args += ["-c:a", "copy"]
+    args += ["-movflags", "+faststart", out_path]
+    run_ffmpeg(args)
+    # mix viral sound effect (post-pass)
+    if sound_effect and sound_effect != "none":
+        sfx_path = download_sfx(sound_effect)
+        if sfx_path:
+            tmp = out_path + ".sfx.mp4"
+            try:
+                mix_sfx(out_path, sfx_path, tmp)
+                if os.path.exists(tmp) and os.path.getsize(tmp) > 0:
+                    os.replace(tmp, out_path)
+            except Exception:
+                pass
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+    return out_path
+
+
+def burn_captions(src, ass_path, out_path):
+    return finish_clip(src, out_path, ass_path=ass_path, normalize=False)
+
+
+def normalize_audio(src, out_path):
+    return finish_clip(src, out_path, ass_path=None, normalize=True)
+
+
+def overlay_broll(src_video, broll_path, out_path, opacity=0.35, start=0.0, end=None):
+    """Composite a B-roll clip/image over the main video for a time window."""
+    if not broll_path or not os.path.exists(broll_path):
+        return src_video
+    info = probe(src_video)
+    dur = float(info.get("duration", 0)) or 10.0
+    if end is None:
+        end = dur
+    # scale broll to fit, overlay with opacity, enable during window
+    fc = (f"[1:v]scale={info['width']}:{info['height']}:force_original_aspect_ratio=increase,"
+          f"crop={info['width']}:{info['height']},format=yuva420p,colorchannelmixer=aa={opacity}[br];"
+          f"[0:v][br]overlay=0:0:enable='between(t,{start},{end})'[v]")
+    run_ffmpeg(["-i", src_video, "-i", broll_path, "-filter_complex", fc,
+                "-map", "[v]", "-map", "0:a?",
+                "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", ENC_CRF,
+                "-pix_fmt", "yuv420p", "-c:a", "copy", "-shortest", out_path])
+    return out_path
+
+
+def make_thumbnail(video_path, out_path, t=1.0):
+    run_ffmpeg(["-ss", str(t), "-i", video_path, "-vframes", "1", "-q:v", "2", out_path])
+    return out_path
+
+
+def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
+                 remove_silence_flag=True, normalize=True, dynamic=True,
+                 include_context=False, corrections="", brand_color=None,
+                 captions=True, caption_size="normal", fill="crop", quality="720",
+                 caption_pos="bottom", zoom="none", motion=False, transition="none",
+                 color_grade="none", caption_style="default", meme_style=False,
+                 broll_path=None, sound_effect="none", visual_effect="none",
+                 text_animation="karaoke", word_zoom=False, meme_overlay=None,
+                 lower_third=False):
+    os.makedirs(out_dir, exist_ok=True)
+    base = clip["start"]
+    corr_map = {}
+    if corrections:
+        for pair in corrections.split(","):
+            if "=" in pair:
+                k, v = pair.split("=", 1)
+                corr_map[k.strip().lower()] = v.strip()
+    words = []
+    for w in clip["words"]:
+        wd = w["word"]
+        low = wd.lower().strip(".,!?")
+        if low in corr_map:
+            wd = corr_map[low]
+        word
