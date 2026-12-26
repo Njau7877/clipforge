@@ -159,17 +159,22 @@ def auto_params(segments, video_duration):
     if not words or video_duration <= 0:
         return {"duration": 30, "count": 5, "aspect": "9:16",
                 "remove_silence": True, "normalize": True, "dynamic": True}
+    # speech rate
     wpm = len(words) / max(video_duration / 60.0, 0.1)
+    # fast talkers -> shorter clips; slow -> longer
     if wpm > 150:
         duration = 20
     elif wpm > 120:
         duration = 30
     else:
         duration = 45
+    # count: ~1 clip per 4 min, cap 10, floor 2
     count = max(2, min(10, int(video_duration / 240) + 1))
+    # silence detection: if avg gap large, remove silence
     gaps = [words[i+1]["start"] - words[i]["end"] for i in range(len(words)-1)]
     avg_gap = (sum(gaps) / len(gaps)) if gaps else 0
     remove_silence = avg_gap > 0.6
+    # faces -> dynamic reframe
     dynamic = True
     aspect = "9:16"
     return {"duration": duration, "count": count, "aspect": aspect,
@@ -201,12 +206,13 @@ def explain_score(c, words_all):
 
 def find_clips(segments, duration=30, count=5, min_gap=5.0, scenes=None,
                score_threshold=0.25, dedup_threshold=0.6,
-               context_sec=4.0):
+               context_sec=4.0, focus=""):
     words = build_word_list(segments)
     if not words:
         return []
     total = words[-1]["end"]
     sentences = split_sentences(words)
+    # candidate start positions: sentence starts
     sent_starts = [s[0]["start"] for s in sentences if s]
     if not sent_starts:
         sent_starts = [w["start"] for w in words[::max(1, len(words) // 20)]]
@@ -214,6 +220,7 @@ def find_clips(segments, duration=30, count=5, min_gap=5.0, scenes=None,
     cands = []
     for st in sent_starts:
         start_t = st
+        # try a few durations around target
         for dur_try in (duration * 0.8, duration, duration * 1.2):
             end_t = start_t + dur_try
             if end_t > total:
@@ -223,6 +230,8 @@ def find_clips(segments, duration=30, count=5, min_gap=5.0, scenes=None,
             wlist = [w for w in words if w["start"] >= start_t - 0.05 and w["end"] <= end_t + 0.5]
             if len(wlist) < 6:
                 continue
+            # snap end to sentence boundary
+            # find last sentence end <= end_t
             best_end = end_t
             for s in sentences:
                 if not s:
@@ -241,6 +250,7 @@ def find_clips(segments, duration=30, count=5, min_gap=5.0, scenes=None,
             tscore = score_text(text)
             e = word_energy_proxy(wlist)
             energy_boost = min(0.15, e / 5.0)
+            # pacing variance
             gaps = [wlist[k + 1]["start"] - wlist[k]["end"] for k in range(len(wlist) - 1)]
             var_boost = 0.0
             if gaps:
@@ -253,6 +263,7 @@ def find_clips(segments, duration=30, count=5, min_gap=5.0, scenes=None,
             first3 = [w for w in wlist if w["start"] < start_t + 3]
             first3_text = " ".join(w["word"] for w in first3)
             hook_boost = 0.12 if score_text(first3_text) > 0.3 else 0.0
+            # sentence completeness bonus: ends with punctuation
             last_word = wlist[-1]["word"].strip()
             completeness = 0.1 if last_word.endswith((".", "!", "?")) else 0.0
             score = tscore + energy_boost + var_boost + hook_boost + completeness
@@ -267,13 +278,26 @@ def find_clips(segments, duration=30, count=5, min_gap=5.0, scenes=None,
             cands.append({"start": round(start_t, 2), "end": round(end_t, 2),
                           "score": round(score, 3), "text": text, "words": wlist})
 
+    # boost clips that talk about the topic the user asked for
+    focus_tokens = [t for t in re.findall(r"[a-z0-9']+", (focus or "").lower())
+                    if len(t) >= 3]
+    if focus_tokens:
+        for c in cands:
+            text_low = c["text"].lower()
+            hits = sum(1 for t in focus_tokens if t in text_low)
+            if hits:
+                c["score"] = round(min(1.0, c["score"] + min(0.3, 0.06 + 0.05 * hits)), 3)
+    # filter by threshold
     cands = [c for c in cands if c["score"] >= score_threshold]
+    # sort by score
     cands.sort(key=lambda c: c["score"], reverse=True)
+    # dedup
     deduped = []
     for c in cands:
         if any(text_similarity(c["text"], d["text"]) > dedup_threshold for d in deduped):
             continue
         deduped.append(c)
+    # greedy non-overlap
     chosen = []
     for c in deduped:
         if all(not (c["start"] < ch["end"] and c["end"] > ch["start"]) for ch in chosen):
@@ -281,11 +305,14 @@ def find_clips(segments, duration=30, count=5, min_gap=5.0, scenes=None,
             if len(chosen) >= count:
                 break
     chosen.sort(key=lambda c: c["start"])
+    # add context (setup before payoff) and explainable reasons
     for c in chosen:
+        # find preceding speech within context_sec
         ctx_words = [w for w in words if c["start"] - context_sec <= w["start"] < c["start"]]
         c["context_start"] = round(ctx_words[0]["start"], 2) if ctx_words else c["start"]
         c["context_text"] = " ".join(w["word"] for w in ctx_words)
         c["reasons"] = explain_score(c, words)
+        # prepend context words to clip words when context_sec>0
         if context_sec and context_sec > 0 and ctx_words:
             c["start"] = c["context_start"]
             c["words"] = list(ctx_words) + list(c["words"])
