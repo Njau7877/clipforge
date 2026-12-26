@@ -62,3 +62,42 @@ def test_describe_chips():
                      "big captions", "remove silence", "face tracking",
                      "audio normalized", "include setup", "focus: funny"]
     assert describe({"captions": False}) == ["captions off"]
+
+
+def test_prompt_blur_quality_position():
+    p = parse_prompt("Make 2 clips for TikTok with blur background, 1080p, captions at the top")
+    assert p["fill"] == "blur"
+    assert p["quality"] == "1080"
+    assert p["caption_pos"] == "top"
+    assert "autopost" not in p
+    q = parse_prompt("Keep pauses, no blur, bottom captions, 720p")
+    assert q["fill"] == "crop"
+    assert q["quality"] == "720"
+    assert q["caption_pos"] == "bottom"
+    r = parse_prompt("fit the whole video in the frame with high quality")
+    assert r["fill"] == "blur" and r["quality"] == "1080"
+
+
+def test_prompt_autopost_targets():
+    p = parse_prompt("Make 3 clips and post them to TikTok and YouTube")
+    assert p["autopost"] is True
+    assert p["post_targets"] == ["tiktok", "youtube"]
+    p2 = parse_prompt("auto post to my connected platforms, no captions")
+    assert p2["autopost"] is True
+    assert p2["post_targets"] == ["all"]
+    p3 = parse_prompt("Make 3 clips for TikTok, don't post")
+    assert p3.get("autopost") is False
+    p4 = parse_prompt("Post to Instagram and Facebook, middle captions")
+    assert p4["autopost"] is True
+    assert p4["post_targets"] == ["instagram", "facebook"]
+    assert p4["caption_pos"] == "middle"
+
+
+def test_describe_new_chips():
+    chips = describe({"fill": "blur", "quality": "1080", "caption_pos": "top",
+                      "autopost": True, "post_targets": ["tiktok", "youtube"]})
+    assert "blur background" in chips
+    assert "1080p" in chips
+    assert "captions top" in chips
+    assert "auto-post: tiktok, youtube" in chips
+    assert "auto-post: all connected" in describe({"autopost": True, "post_targets": ["all"]})
