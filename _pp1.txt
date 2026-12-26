@@ -1,0 +1,150 @@
+"", vf,
+                "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k",
+                "-avoid_negative_ts", "make_zero", out_path])
+    return out_path
+
+
+def encode_blur(src, start, end, out_path, ow, oh, crf=None):
+    """Cut a range and fit the whole frame over a blurred background."""
+    vf = (f"[0:v]split=2[bg][fg];"
+          f"[bg]scale={ow}:{oh}:force_original_aspect_ratio=increase,"
+          f"crop={ow}:{oh},boxblur=20:2,setsar=1[bgb];"
+          f"[fg]scale={ow}:{oh}:force_original_aspect_ratio=decrease,setsar=1[fgs];"
+          f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2[v]")
+    run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}",
+                "-i", src, "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
+                "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k",
+                "-avoid_negative_ts", "make_zero", out_path])
+    return out_path
+
+
+def concat_copy(seg_files, out_path):
+    """Join files with the same codec by stream copy. Fall back to encode."""
+    base = os.path.dirname(out_path) or "."
+    list_file = os.path.join(base, "_concat.txt")
+    with open(list_file, "w") as f:
+        for p in seg_files:
+            f.write(f"file '{os.path.abspath(p)}'\n")
+    try:
+        run_ffmpeg(["-f", "concat", "-safe", "0", "-i", list_file,
+                    "-c", "copy", "-movflags", "+faststart", out_path])
+    except Exception:
+        run_ffmpeg(["-f", "concat", "-safe", "0", "-i", list_file,
+                    "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", ENC_CRF,
+                    "-c:a", "aac", "-b:a", "128k", out_path])
+    try:
+        os.remove(list_file)
+    except OSError:
+        pass
+    return out_path
+
+
+def plan_reframe_runs(samples, dur, w, h, aspect):
+    """Turn face samples into (t0, t1, rect) runs. Merge runs with same rect."""
+    if not samples:
+        return [(0.0, dur, crop_rect(w, h, 0.5, 0.35, aspect))]
+    centers = smooth_centers(samples, dur)
+    runs = []
+    for s in range(max(1, int(math.ceil(dur)))):
+        t0 = float(s)
+        t1 = min(dur, t0 + 1.0)
+        if t1 - t0 < 0.05:
+            continue
+        cx, cy = centers.get(s, (0.5, 0.35))
+        rect = crop_rect(w, h, cx, cy, aspect)
+        if runs and runs[-1][2] == rect:
+            runs[-1] = (runs[-1][0], t1, rect)
+        else:
+            runs.append((t0, t1, rect))
+    return runs or [(0.0, dur, crop_rect(w, h, 0.5, 0.35, aspect))]
+
+
+def reframe_clip(src_video, clip_start, clip_end, aspect, dynamic, out_dir, idx,
+                 fill="crop", quality="720"):
+    """Cut the clip from the source and crop it. One encode for a static shoot.
+
+    fill="blur" keeps the whole frame and fills empty space with a blurred copy.
+    """
+    info = probe(src_video)
+    w, h = int(info["width"]), int(info["height"])
+    dur = max(0.1, float(clip_end) - float(clip_start))
+    ow, oh = out_size(aspect, quality)
+    crf = crf_for(quality)
+    out_path = os.path.join(out_dir, f"clip_{idx}_reframed.mp4")
+    if str(fill) == "blur":
+        encode_blur(src_video, clip_start, clip_end, out_path, ow, oh, crf=crf)
+        return out_path
+    samples = []
+    if dynamic:
+        try:
+            found = detect_faces_per_frame(src_video, start=clip_start, end=clip_end)
+            samples = [(t - clip_start, cx, cy) for t, cx, cy in found
+                       if 0.0 <= t - clip_start <= dur]
+        except Exception:
+            samples = []
+    runs = plan_reframe_runs(samples, dur, w, h, aspect)
+    if len(runs) == 1:
+        t0, t1, rect = runs[0]
+        encode_crop(src_video, clip_start + t0, clip_start + t1, out_path, rect, ow, oh, crf=crf)
+        return out_path
+    segs = []
+    for i, (t0, t1, rect) in enumerate(runs):
+        p = os.path.join(out_dir, f"_rf_{idx}_{i}.mp4")
+        encode_crop(src_video, clip_start + t0, clip_start + t1, p, rect, ow, oh, crf=crf)
+        segs.append(p)
+    concat_copy(segs, out_path)
+    for p in segs:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    return out_path
+
+
+def crop_to_aspect(src, out_path, cx=0.5, cy=0.35, aspect="9:16"):
+    """Kept for callers and tests. Crops a whole file to the target aspect."""
+    info = probe(src)
+    w, h = int(info["width"]), int(info["height"])
+    rect = crop_rect(w, h, cx, cy, aspect)
+    ow, oh = OUT_SIZES.get(aspect, OUT_SIZES["9:16"])
+    vf = f"crop={rect[0]}:{rect[1]}:{rect[2]}:{rect[3]},scale={ow}:{oh}:flags=bilinear"
+    run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-preset", ENC_PRESET,
+                "-crf", ENC_CRF, "-c:a", "aac", "-b:a", "128k", out_path])
+    return out_path
+
+
+def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
+    """Kept for callers. Reframe a stand-alone clip with face tracking."""
+    samples = detect_faces_per_frame(src)
+    info = probe(src)
+    w, h = int(info["width"]), int(info["height"])
+    dur = float(info.get("duration", 0)) or 10.0
+    runs = plan_reframe_runs(samples, dur, w, h, aspect)
+    ow, oh = OUT_SIZES.get(aspect, OUT_SIZES["9:16"])
+    if len(runs) == 1:
+        encode_crop(src, runs[0][0], runs[0][1], out_path, runs[0][2], ow, oh)
+        return out_path
+    base = os.path.dirname(out_path) or "."
+    segs = []
+    for i, (t0, t1, rect) in enumerate(runs):
+        p = os.path.join(base, f"_seg_{i}.mp4")
+        encode_crop(src, t0, t1, p, rect, ow, oh)
+        segs.append(p)
+    concat_copy(segs, out_path)
+    for p in segs:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    return out_path
+
+
+def detect_silence(video_path, noise_db=-35, min_dur=0.4):
+    """Return list of (start,end) silence intervals."""
+    r = subprocess.run(
+        ["ffmpeg", "-nostdin", "-i", video_path, "-vn", "-af",
+         f"silencedetect=noise={noise_db}dB:d=
