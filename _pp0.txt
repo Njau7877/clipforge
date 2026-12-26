@@ -174,4 +174,4 @@ def encode_crop(src, start, end, out_path, rect, ow, oh, crf=None):
     cw, ch, x0, y0 = rect
     vf = f"crop={cw}:{ch}:{x0}:{y0},scale={ow}:{oh}:flags=bilinear"
     run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}",
-                "-i", src, "-vf"
+                "-i", src, "-vf
