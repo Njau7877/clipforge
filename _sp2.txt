@@ -1,79 +1,60 @@
-LCBqb2JfZGlyLCBqaWQpCiAgICAgICAgZmluYWxseTogcmVsZWFzZV9oZWF2eSgpCiAgICAgICAg
-dXBkYXRlX2pvYihqaWQsIGxhbmd1YWdlPWxhbmcpCiAgICAgICAgaWYgbm90IHNlZ21lbnRzOgog
-ICAgICAgICAgICB1cGRhdGVfam9iKGppZCwgc3RhdHVzPSJlcnJvciIsIHByb2dyZXNzPTEuMCwg
-bWVzc2FnZT0iTm8gc3BlZWNoIHdhcyBmb3VuZCBpbiB0aGlzIHZpZGVvLiBUcnkgYSB2aWRlbyB3
-aXRoIHRhbGtpbmcuIikKICAgICAgICAgICAgY2xlYW51cF9qb2JfaW5wdXQoam9iX2Rpcik7IHJl
-dHVybgogICAgICAgIGF1dG9fbm90ZSA9IE5vbmUKICAgICAgICBpZiBhdXRvOgogICAgICAgICAg
-ICB0cnk6CiAgICAgICAgICAgICAgICBhcCA9IGF1dG9fcGFyYW1zKHNlZ21lbnRzLCBkdXIpCiAg
-ICAgICAgICAgICAgICBkdXJhdGlvbiA9IGFwWyJkdXJhdGlvbiJdOyBjb3VudCA9IGFwWyJjb3Vu
-dCJdOyBhc3BlY3QgPSBhcFsiYXNwZWN0Il0KICAgICAgICAgICAgICAgIHJlbW92ZV9zaWxlbmNl
-ID0gYXBbInJlbW92ZV9zaWxlbmNlIl07IG5vcm1hbGl6ZSA9IGFwWyJub3JtYWxpemUiXTsgZHlu
-YW1pYyA9IGFwWyJkeW5hbWljIl0KICAgICAgICAgICAgICAgIGF1dG9fbm90ZSA9IGYiQXV0bzog
-e2R1cmF0aW9ufXMgY2xpcHMsIHtjb3VudH0gb2YgdGhlbSwge2FzcGVjdH0uIgogICAgICAgICAg
-ICBleGNlcHQgRXhjZXB0aW9uOiBwYXNzCiAgICAgICAgZHVyYXRpb24gPSBvdmVycmlkZXMuZ2V0
-KCJkdXJhdGlvbiIsIGR1cmF0aW9uKTsgY291bnQgPSBvdmVycmlkZXMuZ2V0KCJjb3VudCIsIGNv
-dW50KTsgYXNwZWN0ID0gb3ZlcnJpZGVzLmdldCgiYXNwZWN0IiwgYXNwZWN0KQogICAgICAgIHJl
-bW92ZV9zaWxlbmNlID0gb3ZlcnJpZGVzLmdldCgicmVtb3ZlX3NpbGVuY2UiLCByZW1vdmVfc2ls
-ZW5jZSk7IG5vcm1hbGl6ZSA9IG92ZXJyaWRlcy5nZXQoIm5vcm1hbGl6ZSIsIG5vcm1hbGl6ZSk7
-IGR5bmFtaWMgPSBvdmVycmlkZXMuZ2V0KCJkeW5hbWljIiwgZHluYW1pYykKICAgICAgICBpbmNs
-dWRlX2NvbnRleHQgPSBvdmVycmlkZXMuZ2V0KCJpbmNsdWRlX2NvbnRleHQiLCBpbmNsdWRlX2Nv
-bnRleHQpOyBjYXB0aW9ucyA9IG92ZXJyaWRlcy5nZXQoImNhcHRpb25zIiwgY2FwdGlvbnMpOyBj
-YXB0aW9uX3NpemUgPSBvdmVycmlkZXMuZ2V0KCJjYXB0aW9uX3NpemUiLCBjYXB0aW9uX3NpemUp
-CiAgICAgICAgZm9jdXMgPSBvdmVycmlkZXMuZ2V0KCJmb2N1cyIsIGZvY3VzKTsgdGl0bGUgPSBv
-dmVycmlkZXMuZ2V0KCJ0aXRsZSIsIHRpdGxlKTsgYnJhbmRfY29sb3IgPSBvdmVycmlkZXMuZ2V0
-KCJicmFuZF9jb2xvciIsIGJyYW5kX2NvbG9yKQogICAgICAgIGZpbGwgPSBvdmVycmlkZXMuZ2V0
-KCJmaWxsIiwgZmlsbCk7IHF1YWxpdHkgPSBvdmVycmlkZXMuZ2V0KCJxdWFsaXR5IiwgcXVhbGl0
-eSk7IGNhcHRpb25fcG9zID0gb3ZlcnJpZGVzLmdldCgiY2FwdGlvbl9wb3MiLCBjYXB0aW9uX3Bv
-cykKICAgICAgICB6b29tID0gb3ZlcnJpZGVzLmdldCgiem9vbSIsIHpvb20pOyBtb3Rpb24gPSBv
-dmVycmlkZXMuZ2V0KCJtb3Rpb24iLCBtb3Rpb24pOyB0cmFuc2l0aW9uID0gb3ZlcnJpZGVzLmdl
-dCgidHJhbnNpdGlvbiIsIHRyYW5zaXRpb24pCiAgICAgICAgY29sb3JfZ3JhZGUgPSBvdmVycmlk
-ZXMuZ2V0KCJjb2xvcl9ncmFkZSIsIGNvbG9yX2dyYWRlKTsgY2FwdGlvbl9zdHlsZSA9IG92ZXJy
-aWRlcy5nZXQoImNhcHRpb25fc3R5bGUiLCBjYXB0aW9uX3N0eWxlKTsgbWVtZV9zdHlsZSA9IG92
-ZXJyaWRlcy5nZXQoIm1lbWVfc3R5bGUiLCBtZW1lX3N0eWxlKQogICAgICAgIHNvdW5kX2VmZmVj
-dCA9IG92ZXJyaWRlcy5nZXQoInNvdW5kX2VmZmVjdCIsIHNvdW5kX2VmZmVjdCk7IHZpc3VhbF9l
-ZmZlY3QgPSBvdmVycmlkZXMuZ2V0KCJ2aXN1YWxfZWZmZWN0IiwgdmlzdWFsX2VmZmVjdCkKICAg
-ICAgICB1cGRhdGVfam9iKGppZCwgcGxhbj1kZXNjcmliZSh7ImNvdW50IjogY291bnQsICJkdXJh
-dGlvbiI6IGR1cmF0aW9uLCAiYXNwZWN0IjogYXNwZWN0LCAiY2FwdGlvbnMiOiBjYXB0aW9ucywg
-ImNhcHRpb25fc2l6ZSI6IGNhcHRpb25fc2l6ZSwgInJlbW92ZV9zaWxlbmNlIjogcmVtb3ZlX3Np
-bGVuY2UsICJub3JtYWxpemUiOiBub3JtYWxpemUsICJkeW5hbWljIjogZHluYW1pYywgImluY2x1
-ZGVfY29udGV4dCI6IGluY2x1ZGVfY29udGV4dCwgImZpbGwiOiBmaWxsLCAicXVhbGl0eSI6IHF1
-YWxpdHksICJjYXB0aW9uX3BvcyI6IGNhcHRpb25fcG9zLCAiem9vbSI6IHpvb20sICJtb3Rpb24i
-OiBtb3Rpb24sICJ0cmFuc2l0aW9uIjogdHJhbnNpdGlvbiwgImNvbG9yX2dyYWRlIjogY29sb3Jf
-Z3JhZGUsICJjYXB0aW9uX3N0eWxlIjogY2FwdGlvbl9zdHlsZSwgIm1lbWVfc3R5bGUiOiBtZW1l
-X3N0eWxlLCAic291bmRfZWZmZWN0Ijogc291bmRfZWZmZWN0LCAidmlzdWFsX2VmZmVjdCI6IHZp
-c3VhbF9lZmZlY3QsICJhdXRvcG9zdCI6IGF1dG9wb3N0LCAicG9zdF90YXJnZXRzIjogcG9zdF90
-YXJnZXRzLCAiZm9jdXMiOiBmb2N1cywgInRpdGxlIjogdGl0bGUsICJicmFuZF9jb2xvciI6IGJy
-YW5kX2NvbG9yfSksIGF1dG9fbm90ZT1hdXRvX25vdGUpCiAgICAgICAgdXBkYXRlX2pvYihqaWQs
-IHN0YXR1cz0iYW5hbHl6aW5nIiwgcHJvZ3Jlc3M9MC40NSwgbWVzc2FnZT1hdXRvX25vdGUgb3Ig
-IlNjb3JpbmcgaGlnaGxpZ2h0cy4uLiIpCiAgICAgICAgdHJ5OiBzY2VuZXMgPSBkZXRlY3Rfc2Nl
-bmVzX3dvcmtlcih2aWRlb19wYXRoKQogICAgICAgIGV4Y2VwdCBFeGNlcHRpb246IHNjZW5lcyA9
-IE5vbmUKICAgICAgICBjbGlwcyA9IGZpbmRfY2xpcHMoc2VnbWVudHMsIGR1cmF0aW9uPWR1cmF0
-aW9uLCBjb3VudD1jb3VudCwgc2NlbmVzPXNjZW5lcywgY29udGV4dF9zZWM9NC4wIGlmIGluY2x1
-ZGVfY29udGV4dCBlbHNlIDAuMCwgZm9jdXM9Zm9jdXMpCiAgICAgICAgaWYgbm90IGNsaXBzOgog
-ICAgICAgICAgICB1cGRhdGVfam9iKGppZCwgc3RhdHVzPSJlcnJvciIsIHByb2dyZXNzPTEuMCwg
-bWVzc2FnZT0iTm8gY2xpcHMgZm91bmQuIik7IGNsZWFudXBfam9iX2lucHV0KGpvYl9kaXIpOyBy
-ZXR1cm4KICAgICAgICB1cGRhdGVfam9iKGppZCwgc3RhdHVzPSJyZXZpZXciLCBwcm9ncmVzcz0w
-LjUsIG1lc3NhZ2U9ZiJSZXZpZXcge2xlbihjbGlwcyl9IGNhbmRpZGF0ZXMuIEFwcHJvdmUgb3Ig
-ZHJvcCBlYWNoLiIsIGNhbmRpZGF0ZXM9W3siaW5kZXgiOiBjWyJpbmRleCJdLCAic3RhcnQiOiBj
-WyJzdGFydCJdLCAiZW5kIjogY1siZW5kIl0sICJzY29yZSI6IGNbInNjb3JlIl0sICJ0ZXh0Ijog
-Y1sidGV4dCJdWzoyMDBdLCAicmVhc29ucyI6IGMuZ2V0KCJyZWFzb25zIiwgW10pLCAiY29udGV4
-dF90ZXh0IjogYy5nZXQoImNvbnRleHRfdGV4dCIsICIiKX0gZm9yIGMgaW4gY2xpcHNdKQogICAg
-ICAgIHdpdGggSk9CX0xPQ0s6CiAgICAgICAgICAgIEpPQlNbamlkXVsiX2NsaXBzIl0gPSBjbGlw
-cwogICAgICAgICAgICBKT0JTW2ppZF1bIl9wYXJhbXMiXSA9IHsidmlkZW9fcGF0aCI6IHZpZGVv
-X3BhdGgsICJ0aXRsZSI6IHRpdGxlLCAiYXNwZWN0IjogYXNwZWN0LCAicmVtb3ZlX3NpbGVuY2Ui
-OiByZW1vdmVfc2lsZW5jZSwgIm5vcm1hbGl6ZSI6IG5vcm1hbGl6ZSwgImR5bmFtaWMiOiBkeW5h
-bWljLCAiaW5jbHVkZV9jb250ZXh0IjogaW5jbHVkZV9jb250ZXh0LCAiY29ycmVjdGlvbnMiOiBj
-b3JyZWN0aW9ucywgImJyYW5kX2NvbG9yIjogYnJhbmRfY29sb3IsICJjYXB0aW9ucyI6IGNhcHRp
-b25zLCAiY2FwdGlvbl9zaXplIjogY2FwdGlvbl9zaXplLCAiZmlsbCI6IGZpbGwsICJxdWFsaXR5
-IjogcXVhbGl0eSwgImNhcHRpb25fcG9zIjogY2FwdGlvbl9wb3MsICJ6b29tIjogem9vbSwgIm1v
-dGlvbiI6IG1vdGlvbiwgInRyYW5zaXRpb24iOiB0cmFuc2l0aW9uLCAiY29sb3JfZ3JhZGUiOiBj
-b2xvcl9ncmFkZSwgImNhcHRpb25fc3R5bGUiOiBjYXB0aW9uX3N0eWxlLCAibWVtZV9zdHlsZSI6
-IG1lbWVfc3R5bGUsICJicm9sbF9wYXRoIjogYnJvbGxfcGF0aCwgInNvdW5kX2VmZmVjdCI6IHNv
-dW5kX2VmZmVjdCwgInZpc3VhbF9lZmZlY3QiOiB2aXN1YWxfZWZmZWN0fQogICAgICAgICAgICBK
-T0JTW2ppZF1bIl9yZXZpZXdfZXZlbnQiXSA9IHRocmVhZGluZy5FdmVudCgpCiAgICAgICAgSk9C
-U1tqaWRdWyJfcmV2aWV3X2V2ZW50Il0ud2FpdCgpCiAgICAgICAgd2l0aCBKT0JfTE9DSzoKICAg
-ICAgICAgICAgYXBwcm92ZWQgPSBKT0JTW2ppZF0uZ2V0KCJhcHByb3ZlZCIsIFtjWyJpbmRleCJd
-IGZvciBjIGluIGNsaXBzXSkKICAgICAgICAgICAgcGFyYW1zID0gSk9CU1tqaWRdWyJfcGFyYW1z
-Il0KICAgICAgICAgICAgY2xpcHNfdG9fcHJvY2VzcyA9IFtjIGZvciBjIGluIEpPQlNbamlkXVsi
-X2NsaXBzIl0gaWYgY1siaW5kZXgiXSBpbiBhcHByb3ZlZF0KICAgICAgICBpZiBub3QgY2xpcHNf
-dG9fcHJvY2VzczoKICAgICAgICAgICAgdXBkYXRlX2pvYihqaWQsIHN0YXR1cz0iZXJyb3Ii
+note or "Scoring highlights...")
+        try: scenes = detect_scenes_worker(video_path)
+        except Exception: scenes = None
+        clips = find_clips(segments, duration=duration, count=count, scenes=scenes, context_sec=4.0 if include_context else 0.0, focus=focus)
+        if not clips:
+            update_job(jid, status="error", progress=1.0, message="No clips found."); cleanup_job_input(job_dir); return
+        update_job(jid, status="review", progress=0.5, message=f"Review {len(clips)} candidates. Approve or drop each.", candidates=[{"index": c["index"], "start": c["start"], "end": c["end"], "score": c["score"], "text": c["text"][:200], "reasons": c.get("reasons", []), "context_text": c.get("context_text", "")} for c in clips])
+        with JOB_LOCK:
+            JOBS[jid]["_clips"] = clips
+            JOBS[jid]["_params"] = {"video_path": video_path, "title": title, "aspect": aspect, "remove_silence": remove_silence, "normalize": normalize, "dynamic": dynamic, "include_context": include_context, "corrections": corrections, "brand_color": brand_color, "captions": captions, "caption_size": caption_size, "fill": fill, "quality": quality, "caption_pos": caption_pos, "zoom": zoom, "motion": motion, "transition": transition, "color_grade": color_grade, "caption_style": caption_style, "meme_style": meme_style, "broll_path": broll_path, "sound_effect": sound_effect, "visual_effect": visual_effect, "text_animation": text_animation, "word_zoom": word_zoom, "lower_third": lower_third}
+            JOBS[jid]["_review_event"] = threading.Event()
+        JOBS[jid]["_review_event"].wait()
+        with JOB_LOCK:
+            approved = JOBS[jid].get("approved", [c["index"] for c in clips])
+            params = JOBS[jid]["_params"]
+            clips_to_process = [c for c in JOBS[jid]["_clips"] if c["index"] in approved]
+        if not clips_to_process:
+            update_job(jid, status="error", progress=1.0, message="No clips approved."); cleanup_job_input(job_dir); return
+        update_job(jid, status="processing", progress=0.55, message=f"Cutting {len(clips_to_process)} clips...")
+        out_dir = (WORK_DIR / jid / "clips"); out_dir.mkdir(exist_ok=True)
+        done = [None] * len(clips_to_process)
+        def worker(i, c):
+            update_job(jid, progress=0.55 + (i / len(clips_to_process)) * 0.4, message=f"Processing clip {i+1}/{len(clips_to_process)}...")
+            final = process_clip(params["video_path"], c, str(out_dir), c["index"], title=params["title"], aspect=params["aspect"], remove_silence_flag=params["remove_silence"], normalize=params["normalize"], dynamic=params["dynamic"], include_context=params["include_context"], corrections=params["corrections"], brand_color=params["brand_color"], captions=params["captions"], caption_size=params["caption_size"], fill=params["fill"], quality=params["quality"], caption_pos=params["caption_pos"], zoom=params.get("zoom", "none"), motion=params.get("motion", False), transition=params.get("transition", "none"), color_grade=params.get("color_grade", "none"), caption_style=params.get("caption_style", "default"), meme_style=params.get("meme_style", False), broll_path=params.get("broll_path"), sound_effect=params.get("sound_effect", "none"), visual_effect=params.get("visual_effect", "none"), text_animation=params.get("text_animation", "karaoke"), word_zoom=params.get("word_zoom", False), lower_third=params.get("lower_third", False))
+            thumb = str(out_dir / ("clip_%d.jpg" % c["index"]))
+            if not os.path.exists(thumb): thumb = None
+            meta = gen_metadata(c)
+            if params.get("title"): meta["title"] = params["title"][:100]; meta["hook_variants"] = [meta["title"]] + [h for h in meta["hook_variants"] if h != meta["title"]]
+            return {"index": c["index"], "path": final, "thumb": thumb, "start": c["start"], "end": c["end"], "score": c["score"], "title": meta["title"], "description": meta["description"], "hashtags": meta["hashtags"], "hook_variants": meta["hook_variants"]}
+        from concurrent.futures import ThreadPoolExecutor
+        acquire_heavy(jid)
+        try:
+            with ThreadPoolExecutor(max_workers=1) as ex:
+                futures = [ex.submit(worker, i, c) for i, c in enumerate(clips_to_process)]
+                for i, f in enumerate(futures): done[i] = f.result()
+        finally: release_heavy()
+        done = [d for d in done if d]
+        update_job(jid, status="done", progress=1.0, message="Done.", done=done, clip_count=len(done))
+        if autopost:
+            targets = resolve_targets(post_targets)
+            if not targets: update_job(jid, post_note="No platform is connected yet. Connect one above, then press Post on a clip.")
+            else:
+                with JOB_LOCK: JOBS[jid]["posting"] = True
+                threading.Thread(target=run_post, args=(jid, done, targets), daemon=True).start()
+        with JOB_LOCK:
+            for k in ("_clips", "_params", "_review_event", "approved", "candidates"): JOBS[jid].pop(k, None)
+        cleanup_job_input(job_dir); cleanup_old_work(); return
+    except Exception as e:
+        update_job(jid, status="error", progress=1.0, message=str(e)[:300]); cleanup_job_input(job_dir)
+        with JOB_LOCK:
+            for k in ("_clips", "_params", "_review_event", "approved", "candidates"): JOBS[jid].pop(k, None)
+
+async def create_job(request):
+    cleanup_old_work(); prune_jobs()
+    if active_job_count() >= MAX_ACTIVE_JOBS: return JSONResponse({"error": "ClipForge is busy right now. Wait a few minutes and try again."}, status_code=429)
+    form = await request.form()
+    auto = form.get("auto") == "on"; include_context = form.get("include_context") == "on"
+    duration = clamp_int(form.get("duration", 30), 30, 5, 180); count = clamp_int(form.get("count", 5), 5, 1, 10)
+    title = (form.get("title", "") or "").strip()[:100] or None; aspect = form.get("aspect", "9:16")
+    remove_silence = form.get("remove_silence") == "on"; normalize = form.get

@@ -1,79 +1,64 @@
-LCBwcm9ncmVzcz0xLjAsIG1lc3NhZ2U9Ik5vIGNsaXBzIGFwcHJvdmVkLiIpOyBjbGVhbnVwX2pv
-Yl9pbnB1dChqb2JfZGlyKTsgcmV0dXJuCiAgICAgICAgdXBkYXRlX2pvYihqaWQsIHN0YXR1cz0i
-cHJvY2Vzc2luZyIsIHByb2dyZXNzPTAuNTUsIG1lc3NhZ2U9ZiJDdXR0aW5nIHtsZW4oY2xpcHNf
-dG9fcHJvY2Vzcyl9IGNsaXBzLi4uIikKICAgICAgICBvdXRfZGlyID0gKFdPUktfRElSIC8gamlk
-IC8gImNsaXBzIik7IG91dF9kaXIubWtkaXIoZXhpc3Rfb2s9VHJ1ZSkKICAgICAgICBkb25lID0g
-W05vbmVdICogbGVuKGNsaXBzX3RvX3Byb2Nlc3MpCiAgICAgICAgZGVmIHdvcmtlcihpLCBjKToK
-ICAgICAgICAgICAgdXBkYXRlX2pvYihqaWQsIHByb2dyZXNzPTAuNTUgKyAoaSAvIGxlbihjbGlw
-c190b19wcm9jZXNzKSkgKiAwLjQsIG1lc3NhZ2U9ZiJQcm9jZXNzaW5nIGNsaXAge2krMX0ve2xl
-bihjbGlwc190b19wcm9jZXNzKX0uLi4iKQogICAgICAgICAgICBmaW5hbCA9IHByb2Nlc3NfY2xp
-cChwYXJhbXNbInZpZGVvX3BhdGgiXSwgYywgc3RyKG91dF9kaXIpLCBjWyJpbmRleCJdLCB0aXRs
-ZT1wYXJhbXNbInRpdGxlIl0sIGFzcGVjdD1wYXJhbXNbImFzcGVjdCJdLCByZW1vdmVfc2lsZW5j
-ZV9mbGFnPXBhcmFtc1sicmVtb3ZlX3NpbGVuY2UiXSwgbm9ybWFsaXplPXBhcmFtc1sibm9ybWFs
-aXplIl0sIGR5bmFtaWM9cGFyYW1zWyJkeW5hbWljIl0sIGluY2x1ZGVfY29udGV4dD1wYXJhbXNb
-ImluY2x1ZGVfY29udGV4dCJdLCBjb3JyZWN0aW9ucz1wYXJhbXNbImNvcnJlY3Rpb25zIl0sIGJy
-YW5kX2NvbG9yPXBhcmFtc1siYnJhbmRfY29sb3IiXSwgY2FwdGlvbnM9cGFyYW1zWyJjYXB0aW9u
-cyJdLCBjYXB0aW9uX3NpemU9cGFyYW1zWyJjYXB0aW9uX3NpemUiXSwgZmlsbD1wYXJhbXNbImZp
-bGwiXSwgcXVhbGl0eT1wYXJhbXNbInF1YWxpdHkiXSwgY2FwdGlvbl9wb3M9cGFyYW1zWyJjYXB0
-aW9uX3BvcyJdLCB6b29tPXBhcmFtcy5nZXQoInpvb20iLCAibm9uZSIpLCBtb3Rpb249cGFyYW1z
-LmdldCgibW90aW9uIiwgRmFsc2UpLCB0cmFuc2l0aW9uPXBhcmFtcy5nZXQoInRyYW5zaXRpb24i
-LCAibm9uZSIpLCBjb2xvcl9ncmFkZT1wYXJhbXMuZ2V0KCJjb2xvcl9ncmFkZSIsICJub25lIiks
-IGNhcHRpb25fc3R5bGU9cGFyYW1zLmdldCgiY2FwdGlvbl9zdHlsZSIsICJkZWZhdWx0IiksIG1l
-bWVfc3R5bGU9cGFyYW1zLmdldCgibWVtZV9zdHlsZSIsIEZhbHNlKSwgYnJvbGxfcGF0aD1wYXJh
-bXMuZ2V0KCJicm9sbF9wYXRoIiksIHNvdW5kX2VmZmVjdD1wYXJhbXMuZ2V0KCJzb3VuZF9lZmZl
-Y3QiLCAibm9uZSIpLCB2aXN1YWxfZWZmZWN0PXBhcmFtcy5nZXQoInZpc3VhbF9lZmZlY3QiLCAi
-bm9uZSIpKQogICAgICAgICAgICB0aHVtYiA9IHN0cihvdXRfZGlyIC8gKCJjbGlwXyVkLmpwZyIg
-JSBjWyJpbmRleCJdKSkKICAgICAgICAgICAgaWYgbm90IG9zLnBhdGguZXhpc3RzKHRodW1iKTog
-dGh1bWIgPSBOb25lCiAgICAgICAgICAgIG1ldGEgPSBnZW5fbWV0YWRhdGEoYykKICAgICAgICAg
-ICAgaWYgcGFyYW1zLmdldCgidGl0bGUiKTogbWV0YVsidGl0bGUiXSA9IHBhcmFtc1sidGl0bGUi
-XVs6MTAwXTsgbWV0YVsiaG9va192YXJpYW50cyJdID0gW21ldGFbInRpdGxlIl1dICsgW2ggZm9y
-IGggaW4gbWV0YVsiaG9va192YXJpYW50cyJdIGlmIGggIT0gbWV0YVsidGl0bGUiXV0KICAgICAg
-ICAgICAgcmV0dXJuIHsiaW5kZXgiOiBjWyJpbmRleCJdLCAicGF0aCI6IGZpbmFsLCAidGh1bWIi
-OiB0aHVtYiwgInN0YXJ0IjogY1sic3RhcnQiXSwgImVuZCI6IGNbImVuZCJdLCAic2NvcmUiOiBj
-WyJzY29yZSJdLCAidGl0bGUiOiBtZXRhWyJ0aXRsZSJdLCAiZGVzY3JpcHRpb24iOiBtZXRhWyJk
-ZXNjcmlwdGlvbiJdLCAiaGFzaHRhZ3MiOiBtZXRhWyJoYXNodGFncyJdLCAiaG9va192YXJpYW50
-cyI6IG1ldGFbImhvb2tfdmFyaWFudHMiXX0KICAgICAgICBmcm9tIGNvbmN1cnJlbnQuZnV0dXJl
-cyBpbXBvcnQgVGhyZWFkUG9vbEV4ZWN1dG9yCiAgICAgICAgYWNxdWlyZV9oZWF2eShqaWQpCiAg
-ICAgICAgdHJ5OgogICAgICAgICAgICB3aXRoIFRocmVhZFBvb2xFeGVjdXRvcihtYXhfd29ya2Vy
-cz0xKSBhcyBleDoKICAgICAgICAgICAgICAgIGZ1dHVyZXMgPSBbZXguc3VibWl0KHdvcmtlciwg
-aSwgYykgZm9yIGksIGMgaW4gZW51bWVyYXRlKGNsaXBzX3RvX3Byb2Nlc3MpXQogICAgICAgICAg
-ICAgICAgZm9yIGksIGYgaW4gZW51bWVyYXRlKGZ1dHVyZXMpOiBkb25lW2ldID0gZi5yZXN1bHQo
-KQogICAgICAgIGZpbmFsbHk6IHJlbGVhc2VfaGVhdnkoKQogICAgICAgIGRvbmUgPSBbZCBmb3Ig
-ZCBpbiBkb25lIGlmIGRdCiAgICAgICAgdXBkYXRlX2pvYihqaWQsIHN0YXR1cz0iZG9uZSIsIHBy
-b2dyZXNzPTEuMCwgbWVzc2FnZT0iRG9uZS4iLCBkb25lPWRvbmUsIGNsaXBfY291bnQ9bGVuKGRv
-bmUpKQogICAgICAgIGlmIGF1dG9wb3N0OgogICAgICAgICAgICB0YXJnZXRzID0gcmVzb2x2ZV90
-YXJnZXRzKHBvc3RfdGFyZ2V0cykKICAgICAgICAgICAgaWYgbm90IHRhcmdldHM6IHVwZGF0ZV9q
-b2IoamlkLCBwb3N0X25vdGU9Ik5vIHBsYXRmb3JtIGlzIGNvbm5lY3RlZCB5ZXQuIENvbm5lY3Qg
-b25lIGFib3ZlLCB0aGVuIHByZXNzIFBvc3Qgb24gYSBjbGlwLiIpCiAgICAgICAgICAgIGVsc2U6
-CiAgICAgICAgICAgICAgICB3aXRoIEpPQl9MT0NLOiBKT0JTW2ppZF1bInBvc3RpbmciXSA9IFRy
-dWUKICAgICAgICAgICAgICAgIHRocmVhZGluZy5UaHJlYWQodGFyZ2V0PXJ1bl9wb3N0LCBhcmdz
-PShqaWQsIGRvbmUsIHRhcmdldHMpLCBkYWVtb249VHJ1ZSkuc3RhcnQoKQogICAgICAgIHdpdGgg
-Sk9CX0xPQ0s6CiAgICAgICAgICAgIGZvciBrIGluICgiX2NsaXBzIiwgIl9wYXJhbXMiLCAiX3Jl
-dmlld19ldmVudCIsICJhcHByb3ZlZCIsICJjYW5kaWRhdGVzIik6IEpPQlNbamlkXS5wb3Aoaywg
-Tm9uZSkKICAgICAgICBjbGVhbnVwX2pvYl9pbnB1dChqb2JfZGlyKTsgY2xlYW51cF9vbGRfd29y
-aygpOyByZXR1cm4KICAgIGV4Y2VwdCBFeGNlcHRpb24gYXMgZToKICAgICAgICB1cGRhdGVfam9i
-KGppZCwgc3RhdHVzPSJlcnJvciIsIHByb2dyZXNzPTEuMCwgbWVzc2FnZT1zdHIoZSlbOjMwMF0p
-OyBjbGVhbnVwX2pvYl9pbnB1dChqb2JfZGlyKQogICAgICAgIHdpdGggSk9CX0xPQ0s6CiAgICAg
-ICAgICAgIGZvciBrIGluICgiX2NsaXBzIiwgIl9wYXJhbXMiLCAiX3Jldmlld19ldmVudCIsICJh
-cHByb3ZlZCIsICJjYW5kaWRhdGVzIik6IEpPQlNbamlkXS5wb3AoaywgTm9uZSkKCmFzeW5jIGRl
-ZiBjcmVhdGVfam9iKHJlcXVlc3QpOgogICAgY2xlYW51cF9vbGRfd29yaygpOyBwcnVuZV9qb2Jz
-KCkKICAgIGlmIGFjdGl2ZV9qb2JfY291bnQoKSA+PSBNQVhfQUNUSVZFX0pPQlM6IHJldHVybiBK
-U09OUmVzcG9uc2UoeyJlcnJvciI6ICJDbGlwRm9yZ2UgaXMgYnVzeSByaWdodCBub3cuIFdhaXQg
-YSBmZXcgbWludXRlcyBhbmQgdHJ5IGFnYWluLiJ9LCBzdGF0dXNfY29kZT00MjkpCiAgICBmb3Jt
-ID0gYXdhaXQgcmVxdWVzdC5mb3JtKCkKICAgIGF1dG8gPSBmb3JtLmdldCgiYXV0byIpID09ICJv
-biI7IGluY2x1ZGVfY29udGV4dCA9IGZvcm0uZ2V0KCJpbmNsdWRlX2NvbnRleHQiKSA9PSAib24i
-CiAgICBkdXJhdGlvbiA9IGNsYW1wX2ludChmb3JtLmdldCgiZHVyYXRpb24iLCAzMCksIDMwLCA1
-LCAxODApOyBjb3VudCA9IGNsYW1wX2ludChmb3JtLmdldCgiY291bnQiLCA1KSwgNSwgMSwgMTAp
-CiAgICB0aXRsZSA9IChmb3JtLmdldCgidGl0bGUiLCAiIikgb3IgIiIpLnN0cmlwKClbOjEwMF0g
-b3IgTm9uZTsgYXNwZWN0ID0gZm9ybS5nZXQoImFzcGVjdCIsICI5OjE2IikKICAgIHJlbW92ZV9z
-aWxlbmNlID0gZm9ybS5nZXQoInJlbW92ZV9zaWxlbmNlIikgPT0gIm9uIjsgbm9ybWFsaXplID0g
-Zm9ybS5nZXQoIm5vcm1hbGl6ZSIpID09ICJvbiI7IGR5bmFtaWMgPSBmb3JtLmdldCgiZHluYW1p
-YyIpID09ICJvbiIKICAgIGNhcHRpb25zID0gZm9ybS5nZXQoImNhcHRpb25zIikgPT0gIm9uIjsg
-Y2FwdGlvbl9zaXplID0gImJpZyIgaWYgZm9ybS5nZXQoImJpZ19jYXB0aW9ucyIpID09ICJvbiIg
-ZWxzZSAibm9ybWFsIgogICAgY29ycmVjdGlvbnMgPSBmb3JtLmdldCgiY29ycmVjdGlvbnMiLCAi
-Iikuc3RyaXAoKTsgYnJhbmRfY29sb3IgPSBmb3JtLmdldCgiYnJhbmRfY29sb3IiLCAiIikuc3Ry
-aXAoKSBvciBOb25lCiAgICBwcm9tcHQgPSBmb3JtLmdldCgicHJvbXB0IiwgIiIpLnN0cmlwKCk7
-IG92ZXJyaWRlcyA9IHBhcnNlX3Byb21wdChwcm9tcHQpCiAgICBkdXJhdGlvbiA9IGNsYW1wX2lu
-dChvdmVycmlkZXMuZ2V0KCJkdXJhdGlvbiIsIGR1cmF0aW9uKSwgZHVyYXRpb24sIDUsIDE4MCk7
-IGNvdW50ID0gY2xhbXBfaW50KG92ZXJyaWRlcy5nZXQoImNvdW50IiwgY291bnQpLCBjb3VudCwg
-MSwgMTApCiAgICBhc3BlY3QgPSBvdmVycmlkZXMuZ2V0KCJhc3BlY3QiLCBhc3BlY3QpCiAg
+("normalize") == "on"; dynamic = form.get("dynamic") == "on"
+    captions = form.get("captions") == "on"; caption_size = "big" if form.get("big_captions") == "on" else "normal"
+    corrections = form.get("corrections", "").strip(); brand_color = form.get("brand_color", "").strip() or None
+    prompt = form.get("prompt", "").strip(); overrides = parse_prompt(prompt)
+    duration = clamp_int(overrides.get("duration", duration), duration, 5, 180); count = clamp_int(overrides.get("count", count), count, 1, 10)
+    aspect = overrides.get("aspect", aspect)
+    if aspect not in ASPECTS: aspect = "9:16"
+    remove_silence = overrides.get("remove_silence", remove_silence); normalize = overrides.get("normalize", normalize); dynamic = overrides.get("dynamic", dynamic)
+    include_context = overrides.get("include_context", include_context); captions = overrides.get("captions", captions); caption_size = overrides.get("caption_size", caption_size)
+    title = overrides.get("title", title)
+    if title: title = str(title)[:100]
+    brand_color = overrides.get("brand_color", brand_color)
+    if brand_color and not (str(brand_color).startswith("#") and len(str(brand_color)) == 7): brand_color = None
+    focus = overrides.get("focus", "")
+    fill = overrides.get("fill", form.get("fill", "crop")); quality = overrides.get("quality", form.get("quality", "720"))
+    caption_pos = overrides.get("caption_pos", form.get("caption_pos", "bottom"))
+    fill = fill if fill in ("crop", "blur") else "crop"; quality = str(quality) if str(quality) in ("720", "1080") else "720"; caption_pos = caption_pos if caption_pos in ("bottom", "middle", "top") else "bottom"
+    zoom = overrides.get("zoom", form.get("zoom", "none")); zoom = zoom if zoom in ("none", "hook", "pulse") else "none"
+    motion = (form.get("motion") == "on") or (overrides.get("motion") is True)
+    if overrides.get("motion") is False: motion = False
+    transition = overrides.get("transition", form.get("transition", "none")); transition = transition if transition in ("none", "fade", "slide", "wipe", "zoom") else "none"
+    color_grade = overrides.get("color_grade", form.get("color_grade", "none")); color_grade = color_grade if color_grade in ("none", "vibrant", "cinematic", "warm") else "none"
+    caption_style = overrides.get("caption_style", form.get("caption_style", "default")); caption_style = caption_style if caption_style in ("default", "meme", "neon", "minimal") else "default"
+    meme_style = (form.get("meme_style") == "on") or (overrides.get("meme_style") is True)
+    sound_effect = overrides.get("sound_effect", form.get("sound_effect", "none")); sound_effect = sound_effect if sound_effect in ("none", "laugh", "applause", "whoosh", "pop", "ding", "impact") else "none"
+    visual_effect = overrides.get("visual_effect", form.get("visual_effect", "none")); visual_effect = visual_effect if visual_effect in ("none", "shake", "flash", "glitch", "rgb", "pulse") else "none"
+    text_animation = overrides.get("text_animation", form.get("text_animation", "karaoke")); text_animation = text_animation if text_animation in ("karaoke", "bounce", "pop", "fadein", "none") else "karaoke"
+    word_zoom = (form.get("word_zoom") == "on") or (overrides.get("word_zoom") is True)
+    if overrides.get("word_zoom") is False: word_zoom = False
+    lower_third = (form.get("lower_third") == "on") or (overrides.get("lower_third") is True)
+    if overrides.get("lower_third") is False: lower_third = False
+    autopost = (form.get("autopost") == "on") or (overrides.get("autopost") is True)
+    if overrides.get("autopost") is False: autopost = False
+    post_targets = overrides.get("post_targets") or ["all"]
+    url = form.get("url", "").strip(); upload = form.get("file"); broll_upload = form.get("broll")
+    jid = uuid.uuid4().hex[:12]; job_dir = WORK_DIR / jid; job_dir.mkdir(exist_ok=True)
+    video_path = None
+    if upload and getattr(upload, "filename", None):
+        if not disk_has_room(): shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "The server is low on disk space. Try again later."}, status_code=507)
+        video_path = str(job_dir / safe_name(upload.filename)); total = 0; limit = upload_limit_bytes(); too_big = False
+        with open(video_path, "wb") as f:
+            while True:
+                chunk = await upload.read(1024 * 1024)
+                if not chunk: break
+                total += len(chunk)
+                if total > limit: too_big = True; break
+                f.write(chunk)
+        if too_big: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": f"That file is too large. The limit is {limit // (1024 * 1024)} MB."}, status_code=413)
+        if total == 0: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "The file is empty."}, status_code=400)
+    elif url:
+        if urllib.parse.urlparse(url).scheme not in ("http", "https"): shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "Paste a full link that starts with http:// or https://."}, status_code=400)
+        video_path = str(job_dir / "input.mp4")
+        try:
+            dl_cmd = ["yt-dlp", "--no-playlist", "-f", "best[ext=mp4]/best", "-o", video_path, url]
+            proxy = os.environ.get("CLIPPER_PROXY_URL") or os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
+            if proxy: dl_cmd[1:1] = ["--proxy", proxy]
+            subprocess.run(dl_cmd, check=True, capture_output=True, timeout=600)
+        except Exception: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "Could not get the video from that link. Check the link and try again."}, status_code=400)
+    else:
+        shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "no input"}, status_code=400)
+    try:
+        info = probe(video_path); ok_video = int(info.get("width", 0)) > 0 and int(info.get("height", 0)) > 0
+    except Exception: ok_video = False
+    if not ok_video: shutil.rmtr
