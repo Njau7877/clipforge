@@ -1,0 +1,141 @@
+
+    # Motion graphics (lower third, progress bar, animated titles).
+    if re.search(r"\bno motion\b|\bwithout motion\b|\bno (?:lower third|progress bar|animated)\b", p):
+        out["motion"] = False
+    elif re.search(r"\bmotion graphics?\b|\blower third\b|\bprogress bar\b|\banimated titles?\b", p):
+        out["motion"] = True
+
+    # Caption style.
+    if re.search(r"\bmeme (?:captions?|style)\b|\bcaptions? (?:in )?meme (?:style)?\b", p):
+        out["meme_style"] = True
+        out["caption_style"] = "meme"
+    elif re.search(r"\bneon captions?\b", p):
+        out["caption_style"] = "neon"
+    elif re.search(r"\bminimal captions?\b", p):
+        out["caption_style"] = "minimal"
+
+    # Transitions.
+    if re.search(r"\bno transitions?\b|\bwithout transitions?\b", p):
+        out["transition"] = "none"
+    elif re.search(r"\bslide transitions?\b|\bslide\b", p):
+        out["transition"] = "slide"
+    elif re.search(r"\bwipe transitions?\b|\bwipe\b", p):
+        out["transition"] = "wipe"
+    elif re.search(r"\bzoom transitions?\b", p):
+        out["transition"] = "zoom"
+    elif re.search(r"\btransitions?\b|\bfade(?:s| in| out)?\b", p):
+        out["transition"] = "fade"
+
+    # Color grading.
+    if re.search(r"\bno color (?:grade|grading)\b|\bneutral (?:color|colours?)\b", p):
+        out["color_grade"] = "none"
+    elif re.search(r"\bcinematic\b", p):
+        out["color_grade"] = "cinematic"
+    elif re.search(r"\bwarm (?:color|tone|grade)?\b|\bwarmth\b", p):
+        out["color_grade"] = "warm"
+    elif re.search(r"\bvibrant\b|\bcolorful\b|\bpunchy\b|\bsaturated\b", p):
+        out["color_grade"] = "vibrant"
+
+    # Viral sound effects.
+    if re.search(r"\bno sound (?:effect|fx)\b|\bwithout (?:sound|sfx)\b", p):
+        out["sound_effect"] = "none"
+    elif re.search(r"\blaugh(?:ter)?\b|\blol\b|\bgiggle\b", p):
+        out["sound_effect"] = "laugh"
+    elif re.search(r"\bapplause\b|\bclap(?:ping)?\b", p):
+        out["sound_effect"] = "applause"
+    elif re.search(r"\bwhoosh\b", p):
+        out["sound_effect"] = "whoosh"
+    elif re.search(r"\bpop\b", p):
+        out["sound_effect"] = "pop"
+    elif re.search(r"\bding\b", p):
+        out["sound_effect"] = "ding"
+    elif re.search(r"\bimpact\b", p):
+        out["sound_effect"] = "impact"
+
+
+    # Text animations for captions.
+    if re.search(r"\bno (?:text|caption) animat\w*\b|\bstatic (?:text|captions?)\b", p):
+        out["text_animation"] = "none"
+    elif re.search(r"\bbounce\b", p):
+        out["text_animation"] = "bounce"
+    elif re.search(r"\bpop\b", p):
+        out["text_animation"] = "pop"
+    elif re.search(r"\bfade[- ]?in\b", p):
+        out["text_animation"] = "fadein"
+    elif re.search(r"\bkaraoke\b", p):
+        out["text_animation"] = "karaoke"
+
+    # Word-level zoom (zoom punch on power words).
+    if re.search(r"\bno (?:word|power[- ]word) zoom\b", p):
+        out["word_zoom"] = False
+    elif re.search(r"\bword zoom\b|\bzoom on words\b|\bpunch zoom\b|\bzoom punch\b", p):
+        out["word_zoom"] = True
+
+    # Branded lower-third bar.
+    if re.search(r"\blower third\b|\btitle bar\b|\bname bar\b", p):
+        out["lower_third"] = True
+
+    # Viral visual effects.
+    if re.search(r"\bno (?:shake|flash|visual effect|fx)\b", p):
+        out["visual_effect"] = "none"
+    elif re.search(r"\bshake\b|\bshaky\b", p):
+        out["visual_effect"] = "shake"
+    elif re.search(r"\bflash\b", p):
+        out["visual_effect"] = "flash"
+    elif re.search(r"\bglitch\b", p):
+        out["visual_effect"] = "glitch"
+    elif re.search(r"\brgb (?:shift|split)\b|\bchromatic\b", p):
+        out["visual_effect"] = "rgb"
+    elif re.search(r"\bpulse (?:effect|color)?\b|\bcolor pulse\b", p):
+        out["visual_effect"] = "pulse"
+
+    # Topic focus ("funny parts", "about pricing").
+    focus, label = _parse_focus(p)
+    if focus:
+        out["focus"] = focus
+        out["focus_label"] = label
+
+    return out
+
+
+def describe(settings):
+    """Return short human-readable chips for a settings dict."""
+    items = []
+    if "count" in settings:
+        n = settings["count"]
+        items.append(f"{n} clip" + ("" if n == 1 else "s"))
+    if "duration" in settings:
+        items.append(f"{settings['duration']}s each")
+    if "aspect" in settings:
+        items.append(ASPECT_LABELS.get(settings["aspect"], str(settings["aspect"])))
+    if "captions" in settings:
+        items.append("captions on" if settings["captions"] else "captions off")
+    if settings.get("caption_size") == "big":
+        items.append("big captions")
+    if "remove_silence" in settings:
+        items.append("remove silence" if settings["remove_silence"] else "keep pauses")
+    if "dynamic" in settings:
+        items.append("face tracking" if settings["dynamic"] else "center crop")
+    if "normalize" in settings:
+        items.append("audio normalized" if settings["normalize"] else "audio as is")
+    if "include_context" in settings:
+        items.append("include setup" if settings["include_context"] else "skip setup")
+    if settings.get("fill") == "blur":
+        items.append("blur background")
+    if str(settings.get("quality")) == "1080":
+        items.append("1080p")
+    if settings.get("caption_pos") in ("top", "middle"):
+        items.append("captions " + settings["caption_pos"])
+    if settings.get("autopost"):
+        names = [n for n in settings.get("post_targets", []) if n != "all"]
+        items.append("auto-post: " + (", ".join(names) if names else "all connected"))
+    if settings.get("zoom") and settings.get("zoom") != "none":
+        items.append("zoom: " + str(settings["zoom"]))
+    if settings.get("motion"):
+        items.append("motion graphics")
+    if settings.get("caption_style") and settings.get("caption_style") != "default":
+        items.append(settings["caption_style"] + " captions")
+    if settings.get("meme_style"):
+        items.append("meme style")
+    if settings.get("transition") and settings.get("transition") != "none":
+        tr = settings.
