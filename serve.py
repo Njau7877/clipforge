@@ -3,16 +3,18 @@ import os
 import sys
 import uuid
 import json
+import html
 import threading
 import shutil
 import zipfile
 import time
 import subprocess
+import urllib.parse
 from pathlib import Path
 
 from starlette.applications import Starlette
 from starlette.routing import Route, Mount
-from starlette.responses import JSONResponse, HTMLResponse, FileResponse
+from starlette.responses import JSONResponse, HTMLResponse, FileResponse, RedirectResponse
 from starlette.staticfiles import StaticFiles
 from starlette.requests import Request
 import uvicorn
@@ -20,12 +22,60 @@ import uvicorn
 from analyze import find_clips, auto_params
 from process import process_clip
 from prompt_plan import parse_prompt, describe
+import social
 
 BASE_DIR = Path(__file__).parent
 WORK_DIR = BASE_DIR / "work"
 WORK_DIR.mkdir(exist_ok=True)
 JOBS = {}
 JOB_LOCK = threading.Lock()
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "https://clipforge-l2yx.onrender.com").rstrip("/")
+
+
+def clip_public_url(jid, idx):
+    """Public link to a finished clip. Instagram and Facebook read the clip from here."""
+    return f"{PUBLIC_URL}/api/jobs/{jid}/clips/{idx}"
+
+
+def connected_platforms():
+    return [p for p in social.PLATFORMS if social.get_connection(p)]
+
+
+def resolve_targets(requested):
+    """Turn requested names into connected platforms. "all" means every connected one."""
+    connected = connected_platforms()
+    if not requested:
+        return connected
+    out = []
+    for t in requested:
+        t = str(t).lower()
+        if t in ("all", "connected"):
+            out.extend(connected)
+        elif t in social.PLATFORMS and t in connected:
+            out.append(t)
+    return list(dict.fromkeys(out))
+
+
+def run_post(jid, clips, targets):
+    """Post the given clips to the given platforms. Runs in a background thread."""
+    results = []
+    try:
+        for c in clips:
+            for p in targets:
+                url = clip_public_url(jid, c["index"])
+                r = social.post_to(p, c["path"], url, c.get("title") or "",
+                                   c.get("description") or "", c.get("hashtags") or "",
+                                   public=True)
+                r["index"] = c["index"]
+                results.append(r)
+                with JOB_LOCK:
+                    if jid in JOBS:
+                        JOBS[jid]["posts"] = list(results)
+    finally:
+        with JOB_LOCK:
+            if jid in JOBS:
+                JOBS[jid]["posting"] = False
+                JOBS[jid]["posts"] = results
 
 
 def gen_metadata(clip):
@@ -139,7 +189,8 @@ def detect_scenes_worker(video_path):
 
 def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence, normalize, dynamic,
                  auto, include_context, corrections, brand_color, captions=True, caption_size="normal",
-                 focus="", overrides=None):
+                 focus="", overrides=None, fill="crop", quality="720", caption_pos="bottom",
+                 autopost=False, post_targets=None):
     job_dir = WORK_DIR / jid
     job_dir.mkdir(exist_ok=True)
     overrides = overrides or {}
@@ -173,11 +224,16 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
         focus = overrides.get("focus", focus)
         title = overrides.get("title", title)
         brand_color = overrides.get("brand_color", brand_color)
+        fill = overrides.get("fill", fill)
+        quality = overrides.get("quality", quality)
+        caption_pos = overrides.get("caption_pos", caption_pos)
         update_job(jid, plan=describe({
             "count": count, "duration": duration, "aspect": aspect,
             "captions": captions, "caption_size": caption_size,
             "remove_silence": remove_silence, "normalize": normalize,
             "dynamic": dynamic, "include_context": include_context,
+            "fill": fill, "quality": quality, "caption_pos": caption_pos,
+            "autopost": autopost, "post_targets": post_targets,
             "focus": focus, "focus_label": overrides.get("focus_label"),
             "title": title, "brand_color": brand_color,
         }), auto_note=auto_note)
@@ -208,6 +264,7 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
                 "dynamic": dynamic, "include_context": include_context,
                 "corrections": corrections, "brand_color": brand_color,
                 "captions": captions, "caption_size": caption_size,
+                "fill": fill, "quality": quality, "caption_pos": caption_pos,
             }
             JOBS[jid]["_review_event"] = threading.Event()
         JOBS[jid]["_review_event"].wait()
@@ -229,18 +286,23 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
             update_job(jid, progress=0.55 + (i / len(clips_to_process)) * 0.4,
                        message=f"Processing clip {i+1}/{len(clips_to_process)}...")
             final = process_clip(params["video_path"], c, str(out_dir), c["index"],
-                                 title=title, aspect=params["aspect"],
+                                 title=params["title"], aspect=params["aspect"],
                                  remove_silence_flag=params["remove_silence"],
                                  normalize=params["normalize"], dynamic=params["dynamic"],
                                  include_context=params["include_context"],
                                  corrections=params["corrections"],
                                  brand_color=params["brand_color"],
                                  captions=params["captions"],
-                                 caption_size=params["caption_size"])
+                                 caption_size=params["caption_size"],
+                                 fill=params["fill"], quality=params["quality"],
+                                 caption_pos=params["caption_pos"])
             thumb = str(out_dir / ("clip_%d.jpg" % c["index"]))
             if not os.path.exists(thumb):
                 thumb = None
             meta = gen_metadata(c)
+            if params.get("title"):
+                meta["title"] = params["title"][:100]
+                meta["hook_variants"] = [meta["title"]] + [h for h in meta["hook_variants"] if h != meta["title"]]
             return {"index": c["index"], "path": final, "thumb": thumb,
                     "start": c["start"], "end": c["end"], "score": c["score"],
                     "title": meta["title"], "description": meta["description"],
@@ -256,6 +318,14 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
         done = [d for d in done if d]
         update_job(jid, status="done", progress=1.0, message="Done.",
                    done=done, clip_count=len(done))
+        if autopost:
+            targets = resolve_targets(post_targets)
+            if not targets:
+                update_job(jid, post_note="No platform is connected yet. Connect one above, then press Post on a clip.")
+            else:
+                with JOB_LOCK:
+                    JOBS[jid]["posting"] = True
+                threading.Thread(target=run_post, args=(jid, done, targets), daemon=True).start()
         # Free transcript and frame data now that clips exist on disk.
         with JOB_LOCK:
             for k in ("_clips", "_params", "_review_event", "approved", "candidates"):
@@ -301,6 +371,16 @@ async def create_job(request: Request):
     title = overrides.get("title", title)
     brand_color = overrides.get("brand_color", brand_color)
     focus = overrides.get("focus", "")
+    fill = overrides.get("fill", form.get("fill", "crop"))
+    quality = overrides.get("quality", form.get("quality", "720"))
+    caption_pos = overrides.get("caption_pos", form.get("caption_pos", "bottom"))
+    fill = fill if fill in ("crop", "blur") else "crop"
+    quality = str(quality) if str(quality) in ("720", "1080") else "720"
+    caption_pos = caption_pos if caption_pos in ("bottom", "middle", "top") else "bottom"
+    autopost = (form.get("autopost") == "on") or (overrides.get("autopost") is True)
+    if overrides.get("autopost") is False:
+        autopost = False
+    post_targets = overrides.get("post_targets") or ["all"]
     url = form.get("url", "").strip()
     upload = form.get("file")
     jid = uuid.uuid4().hex[:12]
@@ -325,11 +405,13 @@ async def create_job(request: Request):
     with JOB_LOCK:
         JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0,
                       "message": "Queued.", "clips": [], "done": [], "clip_count": 0,
+                      "posting": False, "posts": [], "post_note": None,
                       "prompt": prompt or None, "plan": describe(overrides)}
     threading.Thread(target=run_pipeline, args=(jid, video_path, duration, count, title,
                      aspect, remove_silence, normalize, dynamic, auto, include_context,
                      corrections, brand_color, captions, caption_size,
-                     focus, overrides), daemon=True).start()
+                     focus, overrides, fill, quality, caption_pos,
+                     autopost, post_targets), daemon=True).start()
     return JSONResponse({"job_id": jid})
 
 
@@ -429,7 +511,90 @@ async def readyz(request: Request):
 
 
 async def version(request: Request):
-    return JSONResponse({"name": "clipper", "version": "1.2.0"})
+    return JSONResponse({"name": "clipper", "version": "1.3.0"})
+
+
+async def connections(request: Request):
+    return JSONResponse({"platforms": social.connection_status(), "public_url": PUBLIC_URL})
+
+
+def request_base(request):
+    """Base URL for sign-in callbacks. PUBLIC_URL wins when it is set."""
+    env = os.environ.get("PUBLIC_URL", "").strip()
+    return env.rstrip("/") if env else str(request.base_url).rstrip("/")
+
+
+async def connect_platform(request: Request):
+    platform = request.path_params["platform"]
+    if platform not in social.PLATFORMS:
+        return JSONResponse({"error": "unknown platform"}, status_code=404)
+    try:
+        url = social.auth_url(platform, request_base(request))
+    except social.SocialError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return RedirectResponse(url, status_code=302)
+
+
+async def oauth_callback(request: Request):
+    platform = request.path_params["platform"]
+    params = request.query_params
+    if params.get("error"):
+        msg = params.get("error_description") or params.get("error")
+        return HTMLResponse(f"<h3>Connection cancelled.</h3><p>{html.escape(str(msg))}</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+    code = params.get("code")
+    state = params.get("state")
+    if not code or not state:
+        return HTMLResponse("<h3>Missing sign-in code.</h3><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+    try:
+        got = social.exchange_code(platform, code, state)
+    except social.SocialError as e:
+        return HTMLResponse(f"<h3>Could not connect.</h3><p>{html.escape(str(e))}</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+    names = ", ".join(social.LABELS.get(p, p) for p in got)
+    return RedirectResponse("/?connected=" + urllib.parse.quote(names), status_code=303)
+
+
+async def disconnect_platform(request: Request):
+    platform = request.path_params["platform"]
+    if platform not in social.PLATFORMS:
+        return JSONResponse({"error": "unknown platform"}, status_code=404)
+    social.drop_connection(platform)
+    return JSONResponse({"ok": True})
+
+
+async def post_clips(request: Request):
+    """Post one clip, or all clips, to connected platforms now."""
+    jid = request.path_params["jid"]
+    with JOB_LOCK:
+        job = JOBS.get(jid)
+        if not job or job.get("status") != "done":
+            return JSONResponse({"error": "not ready"}, status_code=400)
+        if job.get("posting"):
+            return JSONResponse({"error": "Posting is already running."}, status_code=409)
+        done = list(job.get("done", []))
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    idx = data.get("index")
+    if idx is None:
+        clips = done
+    else:
+        clips = [c for c in done if str(c["index"]) == str(idx)]
+        if not clips:
+            return JSONResponse({"error": "clip not found"}, status_code=404)
+    requested = data.get("platforms")
+    targets = resolve_targets(requested) if requested else connected_platforms()
+    if not targets:
+        return JSONResponse({"error": "No platform is connected yet."}, status_code=400)
+    posted_idx = {c["index"] for c in clips}
+    with JOB_LOCK:
+        JOBS[jid]["posting"] = True
+        JOBS[jid]["posts"] = [r for r in JOBS[jid].get("posts", [])
+                              if r.get("index") not in posted_idx]
+        JOBS[jid]["post_note"] = None
+    threading.Thread(target=run_post, args=(jid, clips, targets), daemon=True).start()
+    return JSONResponse({"ok": True, "started": True, "platforms": targets,
+                         "clips": [c["index"] for c in clips]})
 
 
 async def index(request: Request):
@@ -495,14 +660,27 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .btn.live{background:#ef4444;color:#fff;box-shadow:none}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:18px;font-size:12px;color:var(--muted)}
 .chip{font-size:11px;padding:4px 10px;border-radius:999px;background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.3);color:var(--accent)}
-@media(max-width:800px){.grid{grid-template-columns:1fr}.hero h1{font-size:32px}}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.conns{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+.conn{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;font-size:12px}
+.conn .nm{font-weight:600}
+.conn .st{color:var(--muted);font-size:11px;margin-top:2px}
+.conn .st.ok{color:var(--good)}
+.conn button,.conn a.small{background:var(--bg2);color:var(--accent);border:1px solid rgba(34,211,238,.3);border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer;text-decoration:none;white-space:nowrap}
+.conn button:hover,.conn a.small:hover{background:rgba(34,211,238,.08)}
+.posts{margin-top:12px;font-size:12px;color:var(--muted);line-height:1.7}
+.posts .ok{color:var(--good)}
+.posts .bad{color:var(--warn)}
+.clip button.pbtn{background:rgba(34,211,238,.12);color:var(--accent);border:1px solid rgba(34,211,238,.3);border-radius:8px;padding:6px 12px;font-size:12px;cursor:pointer}
+.clip button.pbtn:hover{background:rgba(34,211,238,.2)}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.hero h1{font-size:32px}.row3,.conns{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
 <div class="logo">Clip<span>Forge</span></div>
-<span class="badge">v1.2 · faster + prompt + voice</span>
+<span class="badge">v1.3 · better video + auto-post</span>
 </header>
 <div class="hero">
 <h1>Turn long videos into <span class="grad">viral clips</span> automatically</h1>
@@ -578,6 +756,34 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="big_captions" id="big_captions" style="width:auto;margin:0"> Big captions</label>
 <div></div>
 </div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="autopost" id="autopost" style="width:auto;margin:0"> Auto-post when done</label>
+<div></div><div></div>
+</div>
+<div class="row3">
+<div>
+<label>Background fill</label>
+<select name="fill" id="fill">
+<option value="crop" selected>Crop to subject</option>
+<option value="blur">Blur background (full frame)</option>
+</select>
+</div>
+<div>
+<label>Quality</label>
+<select name="quality" id="quality">
+<option value="720" selected>720p (fast)</option>
+<option value="1080">1080p (sharper, slower)</option>
+</select>
+</div>
+<div>
+<label>Captions place</label>
+<select name="caption_pos" id="caption_pos">
+<option value="bottom" selected>Bottom</option>
+<option value="middle">Middle</option>
+<option value="top">Top</option>
+</select>
+</div>
+</div>
 <label>Transcript corrections (optional, name=fix pairs)</label>
 <input type="text" name="corrections" placeholder="e.g. jon=John, aye=AI">
 <button class="btn" id="go" type="submit">Forge clips</button>
@@ -606,9 +812,19 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <div class="feat"><b>Zip export</b> all clips at once</div>
 <div class="feat"><b>Prompt + voice</b> type or speak edits</div>
 <div class="feat"><b>Auto from words</b> your request sets the plan</div>
+<div class="feat"><b>Blur fill</b> full frame on blurred background</div>
+<div class="feat"><b>1080p export</b> sharper clips, slower render</div>
+<div class="feat"><b>Caption place</b> top, middle or bottom</div>
+<div class="feat"><b>Auto-post</b> YouTube, TikTok, IG, Facebook</div>
 </div>
 <p style="color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6">No real orders, no profit promises. Runs on CPU. Heavy videos may take a few minutes.</p>
 </div>
+</div>
+<div class="card" style="margin-top:24px" id="connect">
+<h2>Connected platforms</h2>
+<p style="font-size:12px;color:var(--muted);line-height:1.6">Connect your accounts once. ClipForge can then post new clips for you. Turn on "Auto-post when done", or press Post on a clip.</p>
+<div class="conns" id="conns"><div class="st">Loading...</div></div>
+<p style="font-size:11px;color:var(--muted);margin-top:12px;line-height:1.6">Tokens stay on this server. If ClipForge restarts or redeploys, connect again. Instagram and Facebook read each clip from this site's public link, so keep ClipForge awake.</p>
 </div>
 </div>
 <script>
@@ -635,7 +851,90 @@ function applyControls(o){
   if(o.caption_size)ctrl('big_captions').checked=(o.caption_size==='big');
   if(o.brand_color)ctrl('brand_color').value=o.brand_color;
   if(o.title)ctrl('title').value=o.title;
+  if(o.fill)setSelect('fill',o.fill);
+  if(o.quality)setSelect('quality',String(o.quality));
+  if(o.caption_pos)setSelect('caption_pos',o.caption_pos);
+  if('autopost' in o)ctrl('autopost').checked=!!o.autopost;
 }
+async function loadConnections(){
+  const box=document.getElementById('conns');
+  try{
+    const r=await fetch('/api/connections');const j=await r.json();
+    box.innerHTML='';
+    (j.platforms||[]).forEach(p=>{
+      const d=document.createElement('div');d.className='conn';
+      const left=document.createElement('div');
+      const nm=document.createElement('div');nm.className='nm';nm.textContent=p.label;left.appendChild(nm);
+      const st=document.createElement('div');st.className='st'+(p.connected?' ok':'');
+      if(p.connected){st.textContent='Connected: '+(p.account||'account');}
+      else if(p.can_connect){st.textContent='Not connected';}
+      else{st.textContent='Add '+p.needs.join(' and ')+' on Render first';}
+      left.appendChild(st);d.appendChild(left);
+      if(p.connected){
+        const b=document.createElement('button');b.textContent='Disconnect';
+        b.onclick=async()=>{await fetch('/api/connections/'+p.platform,{method:'DELETE'});loadConnections();};
+        d.appendChild(b);
+      }else if(p.can_connect){
+        const a=document.createElement('a');a.className='small';a.href=p.connect_url;a.textContent='Connect';d.appendChild(a);
+      }
+      box.appendChild(d);
+    });
+  }catch(err){box.textContent='Could not load connections.';}
+}
+loadConnections();
+function renderPosts(posts,note){
+  const clips=document.getElementById('clips');
+  let box=document.getElementById('posts');
+  if(!box){box=document.createElement('div');box.id='posts';box.className='posts';clips.appendChild(box);}
+  box.innerHTML='';
+  if(note){const p=document.createElement('div');p.textContent=note;box.appendChild(p);}
+  (posts||[]).forEach(r=>{
+    const line=document.createElement('div');line.className=r.ok?'ok':'bad';
+    if(r.ok){
+      line.textContent='Clip '+r.index+' → '+(r.label||r.platform)+': Posted. ';
+      if(r.url){const a=document.createElement('a');a.href=r.url;a.target='_blank';a.rel='noopener';a.style.color='var(--accent)';a.textContent='Open post';line.appendChild(a);}
+      if(r.note){const d=document.createElement('div');d.style.color='var(--muted)';d.textContent=r.note;line.appendChild(d);}
+    }else{
+      line.textContent='Clip '+r.index+' → '+(r.label||r.platform)+': '+(r.message||'Failed.');
+    }
+    box.appendChild(line);
+  });
+}
+async function followPosts(id){
+  for(let i=0;i<300;i++){
+    const s=await (await fetch('/api/jobs/'+id)).json();
+    renderPosts(s.posts,s.post_note);
+    if(!s.posting){break;}
+    await new Promise(r=>setTimeout(r,2000));
+  }
+}
+window.renderClips=function(id,s){
+  const box=document.getElementById('clips');box.innerHTML='';
+  (s.done||[]).forEach(c=>{
+    const div=document.createElement('div');div.className='clip';
+    div.innerHTML=`<div class="idx">${c.index}</div><div class="meta"><div class="t">${c.title||('Clip '+c.index)} · ${c.start}s–${c.end}s</div><div class="s">score ${c.score} · ${c.hashtags||''}</div></div>`;
+    if(c.description){const d=document.createElement('div');d.style.cssText='font-size:11px;color:var(--muted);margin:6px 0 0 44px';d.textContent=c.description;div.appendChild(d);}
+    if(c.hook_variants){const h=document.createElement('div');h.style.cssText='font-size:11px;color:var(--accent);margin:4px 0 0 44px';h.textContent='Hooks: '+c.hook_variants.join(' | ');div.appendChild(h);}
+    const dl=document.createElement('a');dl.href='/api/jobs/'+id+'/clips/'+c.index;dl.download='clip_'+c.index+'.mp4';dl.textContent='Download';div.appendChild(dl);
+    const pb=document.createElement('button');pb.className='pbtn';pb.textContent='Post';pb.onclick=()=>window.postClip(id,c.index);div.appendChild(pb);
+    box.appendChild(div);
+  });
+  const z=document.createElement('div');z.style.marginTop='12px';
+  z.innerHTML=`<a class="btn" href="/api/jobs/${id}/zip" style="display:inline-block;text-align:center;text-decoration:none">Download all as ZIP</a>`;
+  box.appendChild(z);
+};
+window.postClip=async function(id,idx){
+  const body=idx==null?{}:{index:idx};
+  const r=await fetch('/api/jobs/'+id+'/post',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const j=await r.json();
+  if(j.error){
+    const clips=document.getElementById('clips');
+    const d=document.createElement('div');d.className='posts bad';d.textContent=j.error;clips.appendChild(d);return;
+  }
+  document.getElementById('log').textContent='Posting...';
+  await followPosts(id);
+  document.getElementById('log').textContent='Done.';
+};
 async function readPrompt(){
   const text=promptEl.value.trim();
   if(!text){planBox.textContent='Type or speak what you want first.';return null;}
@@ -673,10 +972,11 @@ form.addEventListener('submit',async e=>{
   const j=await r.json();
   if(j.error){document.getElementById('log').textContent=j.error;btn.disabled=false;return}
   const id=j.job_id;
+  let rendered=false;
   const poll=setInterval(async()=>{
     const s=await (await fetch('/api/jobs/'+id)).json();
     document.getElementById('bar').style.width=(s.progress*100)+'%';
-    document.getElementById('log').textContent=s.message||s.status;
+    document.getElementById('log').textContent=(s.posting?'Posting... ':'')+(s.message||s.status);
     if(s.plan && s.plan.length){const key=s.plan.join('|');if(window._planKey!==key){window._planKey=key;showPlan(s.plan);}}
     if(s.status==='review' && !window._reviewShown){
       window._reviewShown=true;
@@ -700,19 +1000,9 @@ form.addEventListener('submit',async e=>{
       box.appendChild(btn);
     }
     if(s.status==='done'){
-      clearInterval(poll);
-      const box=document.getElementById('clips');box.innerHTML='';
-      (s.done||[]).forEach(c=>{
-        const div=document.createElement('div');div.className='clip';
-        div.innerHTML=`<div class="idx">${c.index}</div><div class="meta"><div class="t">${c.title||('Clip '+c.index)} · ${c.start}s–${c.end}s</div><div class="s">score ${c.score} · ${c.hashtags||''}</div></div><a href="/api/jobs/${id}/clips/${c.index}" download>Download</a>`;
-        if(c.description){const d=document.createElement('div');d.style.cssText='font-size:11px;color:var(--muted);margin:6px 0 0 44px';d.textContent=c.description;div.appendChild(d);}
-        if(c.hook_variants){const h=document.createElement('div');h.style.cssText='font-size:11px;color:var(--accent);margin:4px 0 0 44px';h.textContent='Hooks: '+c.hook_variants.join(' | ');div.appendChild(h);}
-        box.appendChild(div);
-      });
-      const z=document.createElement('div');z.style.marginTop='12px';
-      z.innerHTML=`<a class="btn" href="/api/jobs/${id}/zip" style="display:inline-block;text-align:center;text-decoration:none">Download all as ZIP</a>`;
-      box.appendChild(z);
-      btn.disabled=false;
+      if(!rendered){rendered=true;window.renderClips(id,s);}
+      renderPosts(s.posts,s.post_note);
+      if(!s.posting){clearInterval(poll);btn.disabled=false;}
     } else if(s.status==='error'){
       clearInterval(poll);document.getElementById('log').textContent='Error: '+s.message;btn.disabled=false;
     }
@@ -732,6 +1022,11 @@ routes = [
     Route("/api/jobs/{jid}/clips/{idx}", download_clip),
     Route("/api/jobs/{jid}/thumbs/{idx}", download_thumb),
     Route("/api/jobs/{jid}/zip", download_zip),
+    Route("/api/connections", connections),
+    Route("/api/connections/{platform}", disconnect_platform, methods=["DELETE"]),
+    Route("/api/jobs/{jid}/post", post_clips, methods=["POST"]),
+    Route("/connect/{platform}", connect_platform),
+    Route("/oauth/{platform}/callback", oauth_callback),
     Route("/healthz", healthz),
     Route("/readyz", readyz),
     Route("/version", version),
