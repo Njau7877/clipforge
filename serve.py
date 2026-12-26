@@ -1,8 +1,5 @@
 import base64, glob, os
-parts=[]
+data=b''
 for f in sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)),"_sp*.txt"))):
-    with open(f) as fh: parts.append(fh.read())
-s=''.join(parts)
-s=''.join(s.split())
-s += '=' * (-len(s) % 4)
-exec(compile(base64.b64decode(s),'serve.py','exec'))
+    with open(f) as fh: data += base64.b64decode(''.join(fh.read().split()))
+exec(compile(data,'serve.py','exec'))
