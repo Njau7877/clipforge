@@ -590,8 +590,12 @@ async def create_job(request: Request):
                                 status_code=400)
         video_path = str(job_dir / "input.mp4")
         try:
-            subprocess.run(["yt-dlp", "--no-playlist", "-f", "best[ext=mp4]/best",
-                            "-o", video_path, url], check=True, capture_output=True, timeout=600)
+            dl_cmd = ["yt-dlp", "--no-playlist", "-f", "best[ext=mp4]/best",
+                      "-o", video_path, url]
+            proxy = os.environ.get("CLIPPER_PROXY_URL") or os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
+            if proxy:
+                dl_cmd[1:1] = ["--proxy", proxy]
+            subprocess.run(dl_cmd, check=True, capture_output=True, timeout=600)
         except Exception:
             shutil.rmtree(job_dir, ignore_errors=True)
             return JSONResponse({"error": "Could not get the video from that link. Check the link and try again."},
@@ -720,7 +724,7 @@ async def readyz(request: Request):
 
 
 async def version(request: Request):
-    return JSONResponse({"name": "clipper", "version": "1.4.0"})
+    return JSONResponse({"name": "clipper", "version": "1.5.0"})
 
 
 async def connections(request: Request):
@@ -806,6 +810,82 @@ async def post_clips(request: Request):
                          "clips": [c["index"] for c in clips]})
 
 
+async def list_accounts(request: Request):
+    out = {}
+    for p in social.PLATFORMS:
+        out[p] = social.list_accounts(p)
+    return JSONResponse({"accounts": out})
+
+
+async def switch_account(request: Request):
+    platform = request.path_params["platform"]
+    if platform not in social.PLATFORMS:
+        return JSONResponse({"error": "unknown platform"}, status_code=404)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    name = data.get("name") or request.query_params.get("name")
+    if not name:
+        return JSONResponse({"error": "name required"}, status_code=400)
+    ok = social.switch_account(platform, name)
+    if not ok:
+        return JSONResponse({"error": "account not found"}, status_code=404)
+    return JSONResponse({"ok": True})
+
+
+async def remove_account(request: Request):
+    platform = request.path_params["platform"]
+    name = request.path_params["name"]
+    if platform not in social.PLATFORMS:
+        return JSONResponse({"error": "unknown platform"}, status_code=404)
+    ok = social.remove_account(platform, name)
+    return JSONResponse({"ok": ok})
+
+
+async def schedule_post(request: Request):
+    jid = request.path_params["jid"]
+    with JOB_LOCK:
+        job = JOBS.get(jid)
+        if not job or job.get("status") != "done":
+            return JSONResponse({"error": "not ready"}, status_code=400)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    idx = data.get("index")
+    platforms = data.get("platforms") or ["all"]
+    run_at = data.get("run_at")
+    if run_at is None:
+        minutes = data.get("in_minutes", 10)
+        try:
+            minutes = float(minutes)
+        except Exception:
+            minutes = 10.0
+        run_at = time.time() + minutes * 60
+    else:
+        try:
+            run_at = float(run_at)
+        except Exception:
+            try:
+                import datetime
+                run_at = datetime.datetime.fromisoformat(str(run_at)).timestamp()
+            except Exception:
+                run_at = time.time() + 600
+    sid = add_schedule(jid, idx, platforms, run_at)
+    return JSONResponse({"ok": True, "schedule_id": sid, "run_at": run_at})
+
+
+async def list_scheduled(request: Request):
+    return JSONResponse({"schedules": list_schedules()})
+
+
+async def cancel_scheduled(request: Request):
+    sid = request.path_params["sid"]
+    ok = cancel_schedule(sid)
+    return JSONResponse({"ok": ok})
+
+
 async def index(request: Request):
     return HTMLResponse(INDEX_HTML)
 
@@ -889,7 +969,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <div class="wrap">
 <header>
 <div class="logo">Clip<span>Forge</span></div>
-<span class="badge">v1.4 · stable + auto-post</span>
+<span class="badge">v1.5 · proxy + schedule + accounts</span>
 </header>
 <div class="hero">
 <h1>Turn long videos into <span class="grad">viral clips</span> automatically</h1>
@@ -1196,7 +1276,7 @@ form.addEventListener('submit',async e=>{
         const cb=document.createElement('input');cb.type='checkbox';cb.checked=true;cb.value=c.index;cb.style.cssText='width:auto;margin:0 10px 0 0';
         div.appendChild(cb);
         const meta=document.createElement('div');meta.className='meta';
-        meta.innerHTML=`<div class="t">Clip ${c.index} · ${c.start}s–${c.end}s · score ${c.score}</div><div class="s">${(c.reasons||[]).join(' · ')}</div>`;
+        meta.innerHTML=`<div class="idx">${c.index}</div><div class="meta"><div class="t">Clip ${c.index} · ${c.start}s–${c.end}s · score ${c.score}</div><div class="s">${(c.reasons||[]).join(' · ')}</div>`;
         div.appendChild(meta);
         box.appendChild(div);
       });
@@ -1224,6 +1304,106 @@ form.addEventListener('submit',async e=>{
 
 start_cleaner()
 
+SCHEDULE_FILE = BASE_DIR / "data" / "schedules.json"
+SCHEDULES = {}
+SCHED_LOCK = threading.Lock()
+SCHEDULER_STARTED = False
+
+
+def _load_schedules():
+    global SCHEDULES
+    try:
+        SCHEDULE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads(SCHEDULE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            SCHEDULES = data
+    except Exception:
+        SCHEDULES = {}
+
+
+def _save_schedules():
+    try:
+        SCHEDULE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SCHEDULE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(SCHEDULES, indent=1), encoding="utf-8")
+        os.replace(tmp, SCHEDULE_FILE)
+    except OSError:
+        pass
+
+
+def add_schedule(jid, idx, platforms, run_at):
+    sid = uuid.uuid4().hex[:10]
+    with SCHED_LOCK:
+        SCHEDULES[sid] = {"id": sid, "job_id": jid, "index": idx,
+                          "platforms": list(platforms), "run_at": float(run_at),
+                          "done": False, "created_at": time.time()}
+        _save_schedules()
+    return sid
+
+
+def cancel_schedule(sid):
+    with SCHED_LOCK:
+        if sid in SCHEDULES:
+            SCHEDULES.pop(sid, None)
+            _save_schedules()
+            return True
+    return False
+
+
+def list_schedules():
+    with SCHED_LOCK:
+        return [dict(v) for v in SCHEDULES.values()]
+
+
+def start_scheduler():
+    global SCHEDULER_STARTED
+    if SCHEDULER_STARTED:
+        return
+    SCHEDULER_STARTED = True
+    _load_schedules()
+
+    def loop():
+        while True:
+            now = time.time()
+            due = []
+            with SCHED_LOCK:
+                for sid, s in list(SCHEDULES.items()):
+                    if not s.get("done") and float(s.get("run_at", 0)) <= now:
+                        due.append((sid, dict(s)))
+            for sid, s in due:
+                jid = s["job_id"]
+                with JOB_LOCK:
+                    job = JOBS.get(jid)
+                    if not job or job.get("status") != "done":
+                        continue
+                    if job.get("posting"):
+                        continue
+                    done_clips = list(job.get("done", []))
+                    idx = s.get("index")
+                    if idx is None:
+                        clips = done_clips
+                    else:
+                        clips = [c for c in done_clips if str(c["index"]) == str(idx)]
+                    if not clips:
+                        continue
+                    targets = resolve_targets(s.get("platforms"))
+                    if not targets:
+                        continue
+                    JOBS[jid]["posting"] = True
+                    JOBS[jid]["posts"] = [r for r in JOBS[jid].get("posts", [])
+                                          if r.get("ok") or r.get("index") not in {c["index"] for c in clips}]
+                threading.Thread(target=run_post, args=(jid, clips, targets), daemon=True).start()
+                with SCHED_LOCK:
+                    if sid in SCHEDULES:
+                        SCHEDULES[sid]["done"] = True
+                        _save_schedules()
+            time.sleep(30)
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
+start_scheduler()
+
 routes = [
     Route("/", index),
     Route("/api/jobs", create_job, methods=["POST"]),
@@ -1236,6 +1416,12 @@ routes = [
     Route("/api/connections", connections),
     Route("/api/connections/{platform}", disconnect_platform, methods=["DELETE"]),
     Route("/api/jobs/{jid}/post", post_clips, methods=["POST"]),
+    Route("/api/jobs/{jid}/schedule", schedule_post, methods=["POST"]),
+    Route("/api/scheduled", list_scheduled),
+    Route("/api/scheduled/{sid}", cancel_scheduled, methods=["DELETE"]),
+    Route("/api/accounts", list_accounts),
+    Route("/api/accounts/{platform}/switch", switch_account, methods=["POST"]),
+    Route("/api/accounts/{platform}/{name}", remove_account, methods=["DELETE"]),
     Route("/connect/{platform}", connect_platform),
     Route("/oauth/{platform}/callback", oauth_callback),
     Route("/healthz", healthz),
