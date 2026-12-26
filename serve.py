@@ -196,10 +196,8 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
         def worker(i, c):
             update_job(jid, progress=0.55 + (i / len(clips_to_process)) * 0.4,
                        message=f"Processing clip {i+1}/{len(clips_to_process)}...")
-            hook = (c["text"].split(".")[0][:60] if c["text"] else None)
-            hook_title = hook if (title and hook) else None
             final = process_clip(params["video_path"], c, str(out_dir), c["index"],
-                                 title=hook_title, aspect=params["aspect"],
+                                 title=title, aspect=params["aspect"],
                                  remove_silence_flag=params["remove_silence"],
                                  normalize=params["normalize"], dynamic=params["dynamic"],
                                  include_context=params["include_context"],
@@ -627,7 +625,7 @@ if(!SR){
   rec.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;promptEl.value=t.trim();};
   rec.onerror=e=>{listening=false;micBtn.textContent='Speak';micBtn.classList.remove('live');planBox.textContent=((e.error==='not-allowed'||e.error==='service-not-allowed')?'Microphone is blocked. Allow it in the browser, or type instead.':'Voice error: '+e.error+'. You can type instead.');};
   rec.onend=()=>{listening=false;micBtn.textContent='Speak';micBtn.classList.remove('live');if(promptEl.value.trim())readPrompt();};
-  micBtn.onclick=()=>{if(listening){rec.stop();}else{try{rec.start();}catch(err){}}};;
+  micBtn.onclick=()=>{if(listening){rec.stop();}else{try{rec.start();}catch(err){}}};
 }
 form.addEventListener('submit',async e=>{
   e.preventDefault();
