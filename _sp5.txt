@@ -1,4 +1,4 @@
-</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+}</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
     names = ", ".join(social.LABELS.get(p, p) for p in got)
     return RedirectResponse("/?connected=" + urllib.parse.quote(names), status_code=303)
 
