@@ -1,78 +1,22 @@
-ZiBwcmV2aWV3X3BsYW4ocmVxdWVzdCk6CiAgICB0cnk6IGRhdGEgPSBhd2FpdCByZXF1ZXN0Lmpz
-b24oKQogICAgZXhjZXB0IEV4Y2VwdGlvbjogZGF0YSA9IHt9CiAgICBwID0gcGFyc2VfcHJvbXB0
-KHN0cihkYXRhLmdldCgicHJvbXB0IiwgIiIpKSkKICAgIHJldHVybiBKU09OUmVzcG9uc2UoeyJw
-YXJhbXMiOiBwLCAic3VtbWFyeSI6IGRlc2NyaWJlKHApfSkKCmFzeW5jIGRlZiBoZWFsdGh6KHJl
-cXVlc3QpOiByZXR1cm4gSlNPTlJlc3BvbnNlKHsic3RhdHVzIjogIm9rIn0pCmFzeW5jIGRlZiBy
-ZWFkeXoocmVxdWVzdCk6IHJldHVybiBKU09OUmVzcG9uc2UoeyJzdGF0dXMiOiAicmVhZHkifSkK
-YXN5bmMgZGVmIHZlcnNpb24ocmVxdWVzdCk6IHJldHVybiBKU09OUmVzcG9uc2UoeyJuYW1lIjog
-ImNsaXBwZXIiLCAidmVyc2lvbiI6ICIxLjYuMCJ9KQphc3luYyBkZWYgY29ubmVjdGlvbnMocmVx
-dWVzdCk6IHJldHVybiBKU09OUmVzcG9uc2UoeyJwbGF0Zm9ybXMiOiBzb2NpYWwuY29ubmVjdGlv
-bl9zdGF0dXMoKSwgInB1YmxpY191cmwiOiBQVUJMSUNfVVJMfSkKCmRlZiByZXF1ZXN0X2Jhc2Uo
-cmVxdWVzdCk6CiAgICBlbnYgPSBvcy5lbnZpcm9uLmdldCgiUFVCTElDX1VSTCIsICIiKS5zdHJp
-cCgpCiAgICByZXR1cm4gZW52LnJzdHJpcCgiLyIpIGlmIGVudiBlbHNlIHN0cihyZXF1ZXN0LmJh
-c2VfdXJsKS5yc3RyaXAoIi8iKQoKYXN5bmMgZGVmIGNvbm5lY3RfcGxhdGZvcm0ocmVxdWVzdCk6
-CiAgICBwbGF0Zm9ybSA9IHJlcXVlc3QucGF0aF9wYXJhbXNbInBsYXRmb3JtIl0KICAgIGlmIHBs
-YXRmb3JtIG5vdCBpbiBzb2NpYWwuUExBVEZPUk1TOiByZXR1cm4gSlNPTlJlc3BvbnNlKHsiZXJy
-b3IiOiAidW5rbm93biBwbGF0Zm9ybSJ9LCBzdGF0dXNfY29kZT00MDQpCiAgICB0cnk6IHVybCA9
-IHNvY2lhbC5hdXRoX3VybChwbGF0Zm9ybSwgcmVxdWVzdF9iYXNlKHJlcXVlc3QpKQogICAgZXhj
-ZXB0IHNvY2lhbC5Tb2NpYWxFcnJvciBhcyBlOiByZXR1cm4gSlNPTlJlc3BvbnNlKHsiZXJyb3Ii
-OiBzdHIoZSl9LCBzdGF0dXNfY29kZT00MDApCiAgICByZXR1cm4gUmVkaXJlY3RSZXNwb25zZSh1
-cmwsIHN0YXR1c19jb2RlPTMwMikKCmFzeW5jIGRlZiBvYXV0aF9jYWxsYmFjayhyZXF1ZXN0KToK
-ICAgIHBsYXRmb3JtID0gcmVxdWVzdC5wYXRoX3BhcmFtc1sicGxhdGZvcm0iXTsgcGFyYW1zID0g
-cmVxdWVzdC5xdWVyeV9wYXJhbXMKICAgIGlmIHBhcmFtcy5nZXQoImVycm9yIik6CiAgICAgICAg
-bXNnID0gcGFyYW1zLmdldCgiZXJyb3JfZGVzY3JpcHRpb24iKSBvciBwYXJhbXMuZ2V0KCJlcnJv
-ciIpCiAgICAgICAgcmV0dXJuIEhUTUxSZXNwb25zZShmIjxoMz5Db25uZWN0aW9uIGNhbmNlbGxl
-ZC48L2gzPjxwPntodG1sLmVzY2FwZShzdHIobXNnKSl9PC9wPjxwPjxhIGhyZWY9Jy8nPkJhY2sg
-dG8gQ2xpcEZvcmdlPC9hPjwvcD4iLCBzdGF0dXNfY29kZT00MDApCiAgICBjb2RlID0gcGFyYW1z
-LmdldCgiY29kZSIpOyBzdGF0ZSA9IHBhcmFtcy5nZXQoInN0YXRlIikKICAgIGlmIG5vdCBjb2Rl
-IG9yIG5vdCBzdGF0ZTogcmV0dXJuIEhUTUxSZXNwb25zZSgiPGgzPk1pc3Npbmcgc2lnbi1pbiBj
-b2RlLjwvaDM+PHA+PGEgaHJlZj0nLyc+QmFjayB0byBDbGlwRm9yZ2U8L2E+PC9wPiIsIHN0YXR1
-c19jb2RlPTQwMCkKICAgIHRyeTogZ290ID0gc29jaWFsLmV4Y2hhbmdlX2NvZGUocGxhdGZvcm0s
-IGNvZGUsIHN0YXRlKQogICAgZXhjZXB0IHNvY2lhbC5Tb2NpYWxFcnJvciBhcyBlOiByZXR1cm4g
-SFRNTFJlc3BvbnNlKGYiPGgzPkNvdWxkIG5vdCBjb25uZWN0LjwvaDM+PHA+e2h0bWwuZXNjYXBl
-KHN0cihlKSl9PC9wPjxwPjxhIGhyZWY9Jy8nPkJhY2sgdG8gQ2xpcEZvcmdlPC9hPjwvcD4iLCBz
-dGF0dXNfY29kZT00MDApCiAgICBuYW1lcyA9ICIsICIuam9pbihzb2NpYWwuTEFCRUxTLmdldChw
-LCBwKSBmb3IgcCBpbiBnb3QpCiAgICByZXR1cm4gUmVkaXJlY3RSZXNwb25zZSgiLz9jb25uZWN0
-ZWQ9IiArIHVybGxpYi5wYXJzZS5xdW90ZShuYW1lcyksIHN0YXR1c19jb2RlPTMwMykKCmFzeW5j
-IGRlZiBkaXNjb25uZWN0X3BsYXRmb3JtKHJlcXVlc3QpOgogICAgcGxhdGZvcm0gPSByZXF1ZXN0
-LnBhdGhfcGFyYW1zWyJwbGF0Zm9ybSJdCiAgICBpZiBwbGF0Zm9ybSBub3QgaW4gc29jaWFsLlBM
-QVRGT1JNUzogcmV0dXJuIEpTT05SZXNwb25zZSh7ImVycm9yIjogInVua25vd24gcGxhdGZvcm0i
-fSwgc3RhdHVzX2NvZGU9NDA0KQogICAgc29jaWFsLmRyb3BfY29ubmVjdGlvbihwbGF0Zm9ybSk7
-IHJldHVybiBKU09OUmVzcG9uc2UoeyJvayI6IFRydWV9KQoKYXN5bmMgZGVmIHBvc3RfY2xpcHMo
-cmVxdWVzdCk6CiAgICBqaWQgPSByZXF1ZXN0LnBhdGhfcGFyYW1zWyJqaWQiXQogICAgd2l0aCBK
-T0JfTE9DSzoKICAgICAgICBqb2IgPSBKT0JTLmdldChqaWQpCiAgICAgICAgaWYgbm90IGpvYiBv
-ciBqb2IuZ2V0KCJzdGF0dXMiKSAhPSAiZG9uZSI6IHJldHVybiBKU09OUmVzcG9uc2UoeyJlcnJv
-ciI6ICJub3QgcmVhZHkifSwgc3RhdHVzX2NvZGU9NDAwKQogICAgICAgIGlmIGpvYi5nZXQoInBv
-c3RpbmciKTogcmV0dXJuIEpTT05SZXNwb25zZSh7ImVycm9yIjogIlBvc3RpbmcgaXMgYWxyZWFk
-eSBydW5uaW5nLiJ9LCBzdGF0dXNfY29kZT00MDkpCiAgICAgICAgZG9uZSA9IGxpc3Qoam9iLmdl
-dCgiZG9uZSIsIFtdKSkKICAgIHRyeTogZGF0YSA9IGF3YWl0IHJlcXVlc3QuanNvbigpCiAgICBl
-eGNlcHQgRXhjZXB0aW9uOiBkYXRhID0ge30KICAgIGlkeCA9IGRhdGEuZ2V0KCJpbmRleCIpCiAg
-ICBpZiBpZHggaXMgTm9uZTogY2xpcHMgPSBkb25lCiAgICBlbHNlOgogICAgICAgIGNsaXBzID0g
-W2MgZm9yIGMgaW4gZG9uZSBpZiBzdHIoY1siaW5kZXgiXSkgPT0gc3RyKGlkeCldCiAgICAgICAg
-aWYgbm90IGNsaXBzOiByZXR1cm4gSlNPTlJlc3BvbnNlKHsiZXJyb3IiOiAiY2xpcCBub3QgZm91
-bmQifSwgc3RhdHVzX2NvZGU9NDA0KQogICAgcmVxdWVzdGVkID0gZGF0YS5nZXQoInBsYXRmb3Jt
-cyIpOyB0YXJnZXRzID0gcmVzb2x2ZV90YXJnZXRzKHJlcXVlc3RlZCkgaWYgcmVxdWVzdGVkIGVs
-c2UgY29ubmVjdGVkX3BsYXRmb3JtcygpCiAgICBpZiBub3QgdGFyZ2V0czogcmV0dXJuIEpTT05S
-ZXNwb25zZSh7ImVycm9yIjogIk5vIHBsYXRmb3JtIGlzIGNvbm5lY3RlZCB5ZXQuIn0sIHN0YXR1
-c19jb2RlPTQwMCkKICAgIHBvc3RlZF9pZHggPSB7Y1siaW5kZXgiXSBmb3IgYyBpbiBjbGlwc30K
-ICAgIHdpdGggSk9CX0xPQ0s6CiAgICAgICAgSk9CU1tqaWRdWyJwb3N0aW5nIl0gPSBUcnVlCiAg
-ICAgICAgSk9CU1tqaWRdWyJwb3N0cyJdID0gW3IgZm9yIHIgaW4gSk9CU1tqaWRdLmdldCgicG9z
-dHMiLCBbXSkgaWYgci5nZXQoIm9rIikgb3Igci5nZXQoImluZGV4Iikgbm90IGluIHBvc3RlZF9p
-ZHhdCiAgICAgICAgSk9CU1tqaWRdWyJwb3N0X25vdGUiXSA9IE5vbmUKICAgIHRocmVhZGluZy5U
-aHJlYWQodGFyZ2V0PXJ1bl9wb3N0LCBhcmdzPShqaWQsIGNsaXBzLCB0YXJnZXRzKSwgZGFlbW9u
-PVRydWUpLnN0YXJ0KCkKICAgIHJldHVybiBKU09OUmVzcG9uc2UoeyJvayI6IFRydWUsICJzdGFy
-dGVkIjogVHJ1ZSwgInBsYXRmb3JtcyI6IHRhcmdldHMsICJjbGlwcyI6IFtjWyJpbmRleCJdIGZv
-ciBjIGluIGNsaXBzXX0pCgphc3luYyBkZWYgbGlzdF9hY2NvdW50cyhyZXF1ZXN0KToKICAgIG91
-dCA9IHt9CiAgICBmb3IgcCBpbiBzb2NpYWwuUExBVEZPUk1TOiBvdXRbcF0gPSBzb2NpYWwubGlz
-dF9hY2NvdW50cyhwKQogICAgcmV0dXJuIEpTT05SZXNwb25zZSh7ImFjY291bnRzIjogb3V0fSkK
-CmFzeW5jIGRlZiBzd2l0Y2hfYWNjb3VudChyZXF1ZXN0KToKICAgIHBsYXRmb3JtID0gcmVxdWVz
-dC5wYXRoX3BhcmFtc1sicGxhdGZvcm0iXTsgaWYgcGxhdGZvcm0gbm90IGluIHNvY2lhbC5QTEFURk9STVM6IHJldHVybiBKU09OUmVzcG9uc2UoeyJlcnJvciI6ICJ1bmtub3duIHBsYXRmb3Jt
-In0sIHN0YXR1c19jb2RlPTQwNCkKICAgIHRyeTogZGF0YSA9IGF3YWl0IHJlcXVlc3QuanNvbigp
-CiAgICBleGNlcHQgRXhjZXB0aW9uOiBkYXRhID0ge30KICAgIG5hbWUgPSBkYXRhLmdldCgibmFt
-ZSIpIG9yIHJlcXVlc3QucXVlcnlfcGFyYW1zLmdldCgibmFtZSIpCiAgICBpZiBub3QgbmFtZTog
-cmV0dXJuIEpTT05SZXNwb25zZSh7ImVycm9yIjogIm5hbWUgcmVxdWlyZWQifSwgc3RhdHVzX2Nv
-ZGU9NDAwKQogICAgb2sgPSBzb2NpYWwuc3dpdGNoX2FjY291bnQocGxhdGZvcm0sIG5hbWUpCiAg
-ICBpZiBub3Qgb2s6IHJldHVybiBKU09OUmVzcG9uc2UoeyJlcnJvciI6ICJhY2NvdW50IG5vdCBm
-b3VuZCJ9LCBzdGF0dXNfY29kZT00MDQpCiAgICByZXR1cm4gSlNPTlJlc3BvbnNlKHsib2siOiBU
-cnVlfSkKCmFzeW5jIGRlZiByZW1vdmVfYWNjb3VudChyZXF1ZXN0KToKICAgIHBsYXRmb3JtID0g
-cmVxdWVzdC5wYXRoX3BhcmFtc1sicGxhdGZvcm0iXTsgbmFtZSA9IHJlcXVlc3QucGF0aF9w
+lue="30" selected>30</option><option value="45">45</option></select></div><div><label>Number of clips</label><select name="count"><option value="3">3</option><option value="5" selected>5</option></select></div></div><div class="row"><div><label>Aspect</label><select name="aspect"><option value="9:16" selected>9:16</option><option value="1:1">1:1</option><option value="16:9">16:9</option></select></div><div><label>Hook title</label><input type="text" name="title"></div></div><div class="row"><div><label>Zoom effect</label><select name="zoom"><option value="none" selected>None</option><option value="hook">Hook zoom</option><option value="pulse">Pulse zoom</option></select></div><div><label>Color grade</label><select name="color_grade"><option value="none" selected>None</option><option value="vibrant">Vibrant</option><option value="cinematic">Cinematic</option><option value="warm">Warm</option></select></div></div><div class="row"><div><label>Caption style</label><select name="caption_style"><option value="default" selected>Default</option><option value="meme">Meme</option><option value="neon">Neon</option><option value="minimal">Minimal</option></select></div><div><label>Text animation</label><select name="text_animation"><option value="karaoke" selected>Karaoke</option><option value="bounce">Bounce</option><option value="pop">Pop</option><option value="fadein">Fade in</option><option value="none">None</option></select></div><div><label>Transitions</label><select name="transition"><option value="none" selected>None</option><option value="fade">Fade in/out</option><option value="slide">Slide</option><option value="wipe">Wipe</option><option value="zoom">Zoom punch</option></select></div></div><div class="row"><div><label>Viral sound</label><select name="sound_effect"><option value="none" selected>None</option><option value="laugh">Laugh</option><option value="applause">Applause</option><option value="whoosh">Whoosh</option><option value="pop">Pop</option><option value="ding">Ding</option><option value="impact">Impact</option></select></div><div><label>Visual effect</label><select name="visual_effect"><option value="none" selected>None</option><option value="shake">Shake</option><option value="flash">Flash</option><option value="glitch">Glitch</option><option value="rgb">RGB shift</option><option value="pulse">Color pulse</option></select></div></div><div><label><input type="checkbox" name="motion" style="width:auto"> Motion graphics</label><label><input type="checkbox" name="word_zoom" style="width:auto"> Word zoom</label><label><input type="checkbox" name="lower_third" style="width:auto"> Lower third</label><label><input type="checkbox" name="meme_style" style="width:auto"> Meme style</label><label><input type="checkbox" name="captions" checked style="width:auto"> Captions</label><label><input type="checkbox" name="auto" checked style="width:auto"> Auto</label><label><input type="checkbox" name="dynamic" checked style="width:auto"> Dynamic reframe</label><label><input type="checkbox" name="remove_silence" checked style="width:auto"> Remove silence</label><label><input type="checkbox" name="normalize" checked style="width:auto"> Normalize audio</label></div><div><label>B-roll (optional)</label><input type="file" name="broll" accept="video/*,image/*"></div><button class="btn" type="submit">Forge clips</button></form><div class="log" id="log">Idle.</div><div class="progress" style="height:6px;background:#111827;border-radius:999px;overflow:hidden;margin:8px 0"><div class="bar" id="bar" style="height:100%;background:#22d3ee;width:0%"></div></div><div class="clips" id="clips"></div></div></div><script>
+const form=document.getElementById('form');const promptEl=document.getElementById('prompt');const planBox=document.getElementById('plan');
+document.getElementById('applyPrompt').onclick=async()=>{const text=promptEl.value.trim();if(!text)return;const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:text})});const j=await r.json();if(j.summary)planBox.innerHTML=j.summary.map(t=>'<span class="chip">'+t+'</span>').join('');};
+form.addEventListener('submit',async e=>{e.preventDefault();const btn=form.querySelector('button[type=submit]');btn.disabled=true;const fd=new FormData(form);document.getElementById('log').textContent='Uploading...';const r=await fetch('/api/jobs',{method:'POST',body:fd});const j=await r.json();if(j.error){document.getElementById('log').textContent=j.error;btn.disabled=false;return;}const id=j.job_id;let rendered=false;const poll=setInterval(async()=>{const s=await (await fetch('/api/jobs/'+id)).json();document.getElementById('bar').style.width=(s.progress*100)+'%';document.getElementById('log').textContent=s.message||s.status;if(s.status==='done'){if(!rendered){rendered=true;const box=document.getElementById('clips');box.innerHTML='';(s.done||[]).forEach(c=>{const d=document.createElement('div');d.className='clip';d.innerHTML='<b>Clip '+c.index+'</b> '+c.start+'s-'+c.end+'s <a href="/api/jobs/'+id+'/clips/'+c.index+'">Download</a>';box.appendChild(d);});}clearInterval(poll);btn.disabled=false;}else if(s.status==='error'){clearInterval(poll);document.getElementById('log').textContent='Error: '+s.message;btn.disabled=false;}},1500);});
+</script></body></html>"""
+
+start_cleaner()
+
+SCHEDULE_FILE = BASE_DIR / "data" / "schedules.json"
+SCHEDULES = {}; SCHED_LOCK = threading.Lock(); SCHEDULER_STARTED = False
+def _load_schedules():
+    global SCHEDULES
+    try:
+        SCHEDULE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads(SCHEDULE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict): SCHEDULES = data
+    except Exception: SCHEDULES = {}
+def _save_schedules():
+    try:
+        SCHEDULE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SCHEDULE_FILE.with_suffix(".tmp"); tmp.write_text(json.dumps(SCHEDULES, indent=1), encoding="utf-8"); os.replace(tmp, SCHEDULE_FILE)
+    
