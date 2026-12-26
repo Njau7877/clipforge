@@ -1,5 +1,12 @@
 """ffmpeg processing: cut, dynamic reframe, silence removal, captions, export.
 
+Fast path for small CPUs:
+- No extra "cut" pass. Crop is cut straight from the source video.
+- Face tracking only re-crops when the face actually moves.
+- Joins segment files by stream copy, not a second encode.
+- Normalize and caption burn happen in one pass.
+- Caption times follow the cuts when silence is removed.
+
 Upgrades over basic clippers:
 - Dynamic face tracking (per-segment crop, smoothed, no static center).
 - Silence removal / jump cuts inside each clip.
@@ -9,6 +16,7 @@ Upgrades over basic clippers:
 - Auto-zoom on emphasis words.
 - No watermark, no credits.
 """
+import math
 import os
 import subprocess
 import json
@@ -17,12 +25,22 @@ import statistics
 
 WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cv_worker.py")
 
+# Speed knobs. veryfast is about 2-3x faster than fast on small CPUs.
+ENC_PRESET = os.environ.get("CLIPPER_PRESET", "veryfast")
+ENC_CRF = os.environ.get("CLIPPER_CRF", "22")
 
 ASPECTS = {
     "9:16": (9, 16),
     "1:1": (1, 1),
     "16:9": (16, 9),
     "4:5": (4, 5),
+}
+
+OUT_SIZES = {
+    "9:16": (720, 1280),
+    "1:1": (720, 720),
+    "16:9": (1280, 720),
+    "4:5": (720, 900),
 }
 
 FILLER_WORDS = {"um", "uh", "like", "you know", "i mean", "sort of", "kind of",
@@ -54,15 +72,16 @@ def probe(path):
     return json.loads(r.stdout)["streams"][0]
 
 
-def detect_faces_per_frame(video_path, sample_every=6):
+def detect_faces_per_frame(video_path, sample_every=6, start=None, end=None):
     """Return list of (t, cx, cy) for frames where a face was found.
 
     Runs in a child process so OpenCV memory leaves with that process.
+    t is an absolute time in the source video.
     """
-    r = subprocess.run(
-        [sys.executable, WORKER, "faces", video_path],
-        capture_output=True, text=True, timeout=900,
-    )
+    cmd = [sys.executable, WORKER, "faces", video_path]
+    if start is not None and end is not None:
+        cmd += [f"{float(start):.3f}", f"{float(end):.3f}"]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or "face worker failed")[-400:])
     return [tuple(x) for x in json.loads(r.stdout or "[]")]
@@ -72,12 +91,10 @@ def smooth_centers(samples, total_dur, window=5):
     """Build a smoothed cx,cy per second from sparse samples."""
     if not samples:
         return {0: (0.5, 0.35)}
-    # bin by second
     bins = {}
     for t, cx, cy in samples:
         b = int(t)
         bins.setdefault(b, []).append((cx, cy))
-    # fill gaps with last known
     result = {}
     last = (0.5, 0.35)
     for sec in range(int(total_dur) + 2):
@@ -86,7 +103,6 @@ def smooth_centers(samples, total_dur, window=5):
             last = (float(statistics.median([v[0] for v in vs])),
                     float(statistics.median([v[1] for v in vs])))
         result[sec] = last
-    # moving average smooth
     keys = sorted(result)
     sm = {}
     for i, k in enumerate(keys):
@@ -98,111 +114,59 @@ def smooth_centers(samples, total_dur, window=5):
     return sm
 
 
-def cut_segment(src, start, end, out_path):
-    run_ffmpeg(["-ss", str(start), "-to", str(end), "-i", src,
-                "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-                "-c:a", "aac", "-b:a", "128k", out_path])
+def cut_segment(src, start, end, out_path, audio_bitrate="128k"):
+    run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}",
+                "-i", src, "-c:v", "libx264", "-preset", ENC_PRESET,
+                "-crf", ENC_CRF, "-c:a", "aac", "-b:a", audio_bitrate,
+                "-avoid_negative_ts", "make_zero", out_path])
     return out_path
 
 
-def aspect_crop_filter(w, h, cx, cy, aspect):
+def crop_rect(w, h, cx, cy, aspect):
+    """Return (crop_w, crop_h, x0, y0) even sizes for the target aspect."""
     aw, ah = ASPECTS[aspect]
     target_ar = aw / ah
-    src_ar = w / h
-    if src_ar > target_ar:
-        new_w = int(h * target_ar)
-        new_h = h
+    if w / h > target_ar:
+        cw = int(h * target_ar)
+        ch = h
     else:
-        new_w = w
-        new_h = int(w / target_ar)
+        cw = w
+        ch = int(w / target_ar)
+    cw -= cw % 2
+    ch -= ch % 2
     cx_px = int(cx * w)
     cy_px = int(cy * h)
-    x0 = max(0, min(w - new_w, cx_px - new_w // 2))
-    y0 = max(0, min(h - new_h, cy_px - new_h // 2))
-    return f"crop={new_w}:{new_h}:{x0}:{y0},scale={aw*120 if aw<ah else 720}:{ah*120 if aw<ah else 1280 if aspect=='9:16' else 720}".replace(
-        "scale=1080:1920", "scale=1080:1920")
+    x0 = max(0, min(w - cw, cx_px - cw // 2))
+    y0 = max(0, min(h - ch, cy_px - ch // 2))
+    return cw, ch, x0, y0
 
 
-def crop_to_aspect(src, out_path, cx=0.5, cy=0.35, aspect="9:16"):
-    info = probe(src)
-    w, h = int(info["width"]), int(info["height"])
-    aw, ah = ASPECTS[aspect]
-    # output dimensions
-    if aspect == "9:16":
-        ow, oh = 720, 1280
-    elif aspect == "1:1":
-        ow, oh = 720, 720
-    elif aspect == "16:9":
-        ow, oh = 1280, 720
-    elif aspect == "4:5":
-        ow, oh = 720, 900
-    else:
-        ow, oh = 720, 1280
-    target_ar = aw / ah
-    src_ar = w / h
-    if src_ar > target_ar:
-        new_w = int(h * target_ar)
-        new_h = h
-    else:
-        new_w = w
-        new_h = int(w / target_ar)
-    cx_px = int(cx * w)
-    cy_px = int(cy * h)
-    x0 = max(0, min(w - new_w, cx_px - new_w // 2))
-    y0 = max(0, min(h - new_h, cy_px - new_h // 2))
-    vf = f"crop={new_w}:{new_h}:{x0}:{y0},scale={ow}:{oh}:flags=lanczos"
-    run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-preset", "fast",
-                "-crf", "22", "-c:a", "aac", "-b:a", "128k", out_path])
+def encode_crop(src, start, end, out_path, rect, ow, oh):
+    """One ffmpeg pass: cut a range from src and crop/scale it."""
+    cw, ch, x0, y0 = rect
+    vf = f"crop={cw}:{ch}:{x0}:{y0},scale={ow}:{oh}:flags=bilinear"
+    run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}",
+                "-i", src, "-vf", vf,
+                "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", ENC_CRF,
+                "-c:a", "aac", "-b:a", "128k",
+                "-avoid_negative_ts", "make_zero", out_path])
     return out_path
 
 
-def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
-    """Per-segment crop based on face tracking, then concat. True dynamic reframe."""
-    samples = detect_faces_per_frame(src)
-    info = probe(src)
-    dur = float(info.get("duration", 0)) or 0
-    if dur <= 0:
-        # fallback
-        dur = 10.0
-    centers = smooth_centers(samples, dur)
-    # build segment list
-    nseg = max(1, int(dur / segment_sec))
-    seg_files = []
+def concat_copy(seg_files, out_path):
+    """Join files with the same codec by stream copy. Fall back to encode."""
     base = os.path.dirname(out_path) or "."
-    for i in range(nseg):
-        t0 = i * segment_sec
-        t1 = min(dur, (i + 1) * segment_sec)
-        if t1 - t0 < 0.3:
-            continue
-        sec = int(t0)
-        cx, cy = centers.get(sec, (0.5, 0.35))
-        seg_path = os.path.join(base, f"_seg_{i}.mp4")
-        # cut then crop
-        raw = os.path.join(base, f"_raw_{i}.mp4")
-        cut_segment(src, t0, t1, raw)
-        crop_to_aspect(raw, seg_path, cx, cy, aspect)
-        seg_files.append(seg_path)
-        for p in (raw,):
-            try:
-                os.remove(p)
-            except OSError:
-                pass
-    if not seg_files:
-        return crop_to_aspect(src, out_path, 0.5, 0.35, aspect)
-    # concat
     list_file = os.path.join(base, "_concat.txt")
     with open(list_file, "w") as f:
         for p in seg_files:
             f.write(f"file '{os.path.abspath(p)}'\n")
-    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", list_file,
-                "-c:v", "libx264", "-preset", "fast", "-crf", "22",
-                "-c:a", "aac", "-b:a", "128k", out_path])
-    # cleanup
-    for p in seg_files:
-        try:
-            os.remove(p)
-        except OSError:
-            pass
+    try:
+        run_ffmpeg(["-f", "concat", "-safe", "0", "-i", list_file,
+                    "-c", "copy", "-movflags", "+faststart", out_path])
+    except Exception:
+        run_ffmpeg(["-f", "concat", "-safe", "0", "-i", list_file,
+                    "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", ENC_CRF,
+                    "-c:a", "aac", "-b:a", "128k", out_path])
     try:
         os.remove(list_file)
     except OSError:
@@ -210,10 +174,102 @@ def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
     return out_path
 
 
+def plan_reframe_runs(samples, dur, w, h, aspect):
+    """Turn face samples into (t0, t1, rect) runs. Merge runs with same rect."""
+    if not samples:
+        return [(0.0, dur, crop_rect(w, h, 0.5, 0.35, aspect))]
+    centers = smooth_centers(samples, dur)
+    runs = []
+    for s in range(max(1, int(math.ceil(dur)))):
+        t0 = float(s)
+        t1 = min(dur, t0 + 1.0)
+        if t1 - t0 < 0.05:
+            continue
+        cx, cy = centers.get(s, (0.5, 0.35))
+        rect = crop_rect(w, h, cx, cy, aspect)
+        if runs and runs[-1][2] == rect:
+            runs[-1] = (runs[-1][0], t1, rect)
+        else:
+            runs.append((t0, t1, rect))
+    return runs or [(0.0, dur, crop_rect(w, h, 0.5, 0.35, aspect))]
+
+
+def reframe_clip(src_video, clip_start, clip_end, aspect, dynamic, out_dir, idx):
+    """Cut the clip from the source and crop it. One encode for a static shoot."""
+    info = probe(src_video)
+    w, h = int(info["width"]), int(info["height"])
+    dur = max(0.1, float(clip_end) - float(clip_start))
+    ow, oh = OUT_SIZES.get(aspect, OUT_SIZES["9:16"])
+    samples = []
+    if dynamic:
+        try:
+            found = detect_faces_per_frame(src_video, start=clip_start, end=clip_end)
+            samples = [(t - clip_start, cx, cy) for t, cx, cy in found
+                       if 0.0 <= t - clip_start <= dur]
+        except Exception:
+            samples = []
+    runs = plan_reframe_runs(samples, dur, w, h, aspect)
+    out_path = os.path.join(out_dir, f"clip_{idx}_reframed.mp4")
+    if len(runs) == 1:
+        t0, t1, rect = runs[0]
+        encode_crop(src_video, clip_start + t0, clip_start + t1, out_path, rect, ow, oh)
+        return out_path
+    segs = []
+    for i, (t0, t1, rect) in enumerate(runs):
+        p = os.path.join(out_dir, f"_rf_{idx}_{i}.mp4")
+        encode_crop(src_video, clip_start + t0, clip_start + t1, p, rect, ow, oh)
+        segs.append(p)
+    concat_copy(segs, out_path)
+    for p in segs:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    return out_path
+
+
+def crop_to_aspect(src, out_path, cx=0.5, cy=0.35, aspect="9:16"):
+    """Kept for callers and tests. Crops a whole file to the target aspect."""
+    info = probe(src)
+    w, h = int(info["width"]), int(info["height"])
+    rect = crop_rect(w, h, cx, cy, aspect)
+    ow, oh = OUT_SIZES.get(aspect, OUT_SIZES["9:16"])
+    vf = f"crop={rect[0]}:{rect[1]}:{rect[2]}:{rect[3]},scale={ow}:{oh}:flags=bilinear"
+    run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-preset", ENC_PRESET,
+                "-crf", ENC_CRF, "-c:a", "aac", "-b:a", "128k", out_path])
+    return out_path
+
+
+def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
+    """Kept for callers. Reframe a stand-alone clip with face tracking."""
+    samples = detect_faces_per_frame(src)
+    info = probe(src)
+    w, h = int(info["width"]), int(info["height"])
+    dur = float(info.get("duration", 0)) or 10.0
+    runs = plan_reframe_runs(samples, dur, w, h, aspect)
+    ow, oh = OUT_SIZES.get(aspect, OUT_SIZES["9:16"])
+    if len(runs) == 1:
+        encode_crop(src, runs[0][0], runs[0][1], out_path, runs[0][2], ow, oh)
+        return out_path
+    base = os.path.dirname(out_path) or "."
+    segs = []
+    for i, (t0, t1, rect) in enumerate(runs):
+        p = os.path.join(base, f"_seg_{i}.mp4")
+        encode_crop(src, t0, t1, p, rect, ow, oh)
+        segs.append(p)
+    concat_copy(segs, out_path)
+    for p in segs:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+    return out_path
+
+
 def detect_silence(video_path, noise_db=-35, min_dur=0.4):
     """Return list of (start,end) silence intervals."""
     r = subprocess.run(
-        ["ffmpeg", "-i", video_path, "-af",
+        ["ffmpeg", "-nostdin", "-i", video_path, "-vn", "-af",
          f"silencedetect=noise={noise_db}dB:d={min_dur}", "-f", "null", "-"],
         capture_output=True, text=True,
     )
@@ -234,52 +290,68 @@ def detect_silence(video_path, noise_db=-35, min_dur=0.4):
     return [(s, e) for s, e in out if e is not None]
 
 
-def remove_silence(src, out_path, keep_lead=0.05):
-    """Cut silence segments, concat remaining. Jump-cut style."""
+def plan_keep_intervals(src, keep_lead=0.05):
+    """Return (keeps, duration, changed). keeps are the speech parts to keep."""
     sils = detect_silence(src)
     info = probe(src)
     dur = float(info.get("duration", 0)) or 0
-    # build keep intervals
     cursor = 0.0
     keeps = []
     for s, e in sils:
-        if s > cursor + 0.1:
+        if s > cursor + 0.15:
             keeps.append((cursor, s))
         cursor = max(cursor, e)
     if cursor < dur:
         keeps.append((cursor, dur))
-    if len(keeps) <= 1 and not sils:
-        # no silence; just copy
+    keeps = [(a, b) for a, b in keeps if b - a >= 0.15]
+    if not sils or not keeps:
+        return [], dur, False
+    return keeps, dur, True
+
+
+def map_time(t, keeps):
+    """Map a time on the old timeline to the new timeline after silence cut."""
+    new_t = 0.0
+    for a, b in keeps:
+        if t < a:
+            return new_t
+        if t <= b:
+            return new_t + (t - a)
+        new_t += (b - a)
+    return new_t
+
+
+def remove_silence_cut(src, out_path):
+    """Cut silence segments and join the rest. Return (path, keeps, changed)."""
+    keeps, dur, changed = plan_keep_intervals(src)
+    if not changed:
         run_ffmpeg(["-i", src, "-c", "copy", out_path])
-        return out_path
-    segs = []
+        return out_path, [], False
     base = os.path.dirname(out_path) or "."
+    segs = []
     for i, (a, b) in enumerate(keeps):
-        if b - a < 0.15:
-            continue
         p = os.path.join(base, f"_ks_{i}.mp4")
-        cut_segment(src, max(0, a - 0.0), b, p)
+        cut_segment(src, max(0.0, a), b, p)
         segs.append(p)
-    if not segs:
-        run_ffmpeg(["-i", src, "-c", "copy", out_path])
-        return out_path
-    list_file = os.path.join(base, "_ks_concat.txt")
-    with open(list_file, "w") as f:
-        for p in segs:
-            f.write(f"file '{os.path.abspath(p)}'\n")
-    run_ffmpeg(["-f", "concat", "-safe", "0", "-i", list_file,
-                "-c:v", "libx264", "-preset", "fast", "-crf", "22",
-                "-c:a", "aac", "-b:a", "128k", out_path])
+    if len(segs) == 1:
+        try:
+            os.replace(segs[0], out_path)
+            return out_path, keeps, True
+        except OSError:
+            pass
+    concat_copy(segs, out_path)
     for p in segs:
         try:
             os.remove(p)
         except OSError:
             pass
-    try:
-        os.remove(list_file)
-    except OSError:
-        pass
-    return out_path
+    return out_path, keeps, True
+
+
+def remove_silence(src, out_path, keep_lead=0.05):
+    """Kept for callers. Returns the new path."""
+    path, _, _ = remove_silence_cut(src, out_path)
+    return path
 
 
 def clean_caption_text(text):
@@ -291,10 +363,8 @@ def clean_caption_text(text):
             continue
         out.append(t)
     s = " ".join(out)
-    # capitalize first letter
     if s:
         s = s[0].upper() + s[1:]
-    # ensure ending punctuation
     if s and not s.endswith((".", "!", "?")):
         s += "."
     return s
@@ -328,7 +398,6 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False):
         s = t % 60
         return f"{h}:{m:02d}:{s:05.2f}"
 
-    # clean words: drop filler
     cleaned = []
     for w in words:
         if clean_word(w["word"]) in FILLER_WORDS:
@@ -337,7 +406,6 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False):
     if not cleaned:
         cleaned = words
 
-    # group into lines of ~3-4 words
     groups = []
     cur = []
     for w in cleaned:
@@ -356,9 +424,7 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False):
         for w in g:
             dur_cs = max(1, int((w["end"] - w["start"]) * 100))
             wd = clean_word(w["word"])
-            style_tag = ""
-            if wd in emphasis:
-                style_tag = r"{\rEmphasis}"
+            style_tag = r"{\rEmphasis}" if wd in emphasis else ""
             parts.append(f"{{\\k{dur_cs}}}{style_tag}{w['word']}")
         text = " ".join(parts)
         lines.append(f"Dialogue: 0,{fmt(start)},{fmt(end)},Default,,0,0,0,,{text}")
@@ -372,18 +438,31 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False):
     return out_path
 
 
-def burn_captions(src, ass_path, out_path):
-    escaped = ass_path.replace("\\", "/").replace(":", "\\:")
-    vf = f"ass='{escaped}'"
-    run_ffmpeg(["-i", src, "-vf", vf, "-c:v", "libx264", "-preset", "fast",
-                "-crf", "22", "-c:a", "copy", out_path])
+def finish_clip(src, out_path, ass_path=None, normalize=False):
+    """Last pass. Burn captions and normalize audio together in one encode."""
+    args = ["-i", src]
+    if ass_path:
+        escaped = ass_path.replace("\\", "/").replace(":", "\\:")
+        args += ["-vf", f"ass='{escaped}'",
+                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", ENC_CRF]
+    else:
+        args += ["-c:v", "copy"]
+    if normalize:
+        args += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                 "-c:a", "aac", "-b:a", "128k"]
+    else:
+        args += ["-c:a", "copy"]
+    args += ["-movflags", "+faststart", out_path]
+    run_ffmpeg(args)
     return out_path
+
+
+def burn_captions(src, ass_path, out_path):
+    return finish_clip(src, out_path, ass_path=ass_path, normalize=False)
 
 
 def normalize_audio(src, out_path):
-    run_ffmpeg(["-i", src, "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", out_path])
-    return out_path
+    return finish_clip(src, out_path, ass_path=None, normalize=True)
 
 
 def make_thumbnail(video_path, out_path, t=1.0):
@@ -397,25 +476,14 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
                  captions=True, caption_size="normal"):
     os.makedirs(out_dir, exist_ok=True)
     base = clip["start"]
-    # apply transcript corrections (name fixes etc.)
     corr_map = {}
     if corrections:
         for pair in corrections.split(","):
             if "=" in pair:
                 k, v = pair.split("=", 1)
                 corr_map[k.strip().lower()] = v.strip()
-    raw_words = clip["words"]
-    # context prepend: include setup speech before payoff
-    if include_context and clip.get("context_text") and clip.get("context_start", clip["start"]) < clip["start"]:
-        ctx_base = clip["context_start"]
-        ctx_words = [{"word": w if not isinstance(w, dict) else w["word"],
-                      "start": (w["start"] if isinstance(w, dict) else 0) - base + (clip["context_start"] - clip["start"]),
-                      "end": (w["end"] if isinstance(w, dict) else 0) - base + (clip["context_start"] - clip["start"]),
-                      "prob": 0.9} for w in []]
-        # simpler: build from context_text tokens
-        pass
     words = []
-    for w in raw_words:
+    for w in clip["words"]:
         wd = w["word"]
         low = wd.lower().strip(".,!?")
         if low in corr_map:
@@ -423,75 +491,61 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
         words.append({"word": wd, "start": w["start"] - base,
                       "end": w["end"] - base, "prob": w.get("prob", 1)})
 
-    # 1. cut
-    seg_path = os.path.join(out_dir, f"clip_{idx}_raw.mp4")
-    cut_segment(src_video, clip["start"], clip["end"], seg_path)
+    # 1+2. cut from the source and crop/reframe in the same pass
+    reframed = reframe_clip(src_video, clip["start"], clip["end"], aspect,
+                            dynamic, out_dir, idx)
 
-    # 2. dynamic reframe or static crop
-    if dynamic:
-        reframed = os.path.join(out_dir, f"clip_{idx}_reframed.mp4")
-        try:
-            dynamic_reframe(seg_path, reframed, aspect=aspect)
-        except Exception:
-            cx, cy = 0.5, 0.35
-            reframed2 = os.path.join(out_dir, f"clip_{idx}_cropped.mp4")
-            crop_to_aspect(seg_path, reframed2, cx, cy, aspect)
-            reframed = reframed2
-    else:
-        cx, cy = 0.5, 0.35
-        reframed = os.path.join(out_dir, f"clip_{idx}_cropped.mp4")
-        crop_to_aspect(seg_path, reframed, cx, cy, aspect)
-
-    # 3. silence removal
+    # 3. silence removal. Move caption times to match the new timeline.
     if remove_silence_flag:
         silenced = os.path.join(out_dir, f"clip_{idx}_silenced.mp4")
         try:
-            remove_silence(reframed, silenced)
-            reframed = silenced
+            new_reframed, keeps, changed = remove_silence_cut(reframed, silenced)
+            reframed = new_reframed
+            if changed and keeps:
+                moved = []
+                for w in words:
+                    s2 = map_time(w["start"], keeps)
+                    e2 = map_time(w["end"], keeps)
+                    if e2 <= s2:
+                        e2 = s2 + 0.01
+                    moved.append({"word": w["word"], "start": s2, "end": e2,
+                                  "prob": w["prob"]})
+                words = moved
         except Exception:
             pass
 
-    # 4. audio normalize
-    if normalize:
-        normed = os.path.join(out_dir, f"clip_{idx}_normed.mp4")
-        try:
-            normalize_audio(reframed, normed)
-            reframed = normed
-        except Exception:
-            pass
-
-    # 5. captions
+    # 4+5. captions and audio normalize in one final pass
     ass_path = os.path.join(out_dir, f"clip_{idx}.ass")
     final = os.path.join(out_dir, f"clip_{idx}_final.mp4")
     if captions:
         hook_title = title[:70] if title else None
         accent = "&H00FFFF00"
         if brand_color:
-            # brand_color like #RRGGBB -> ASS &H00BBGGRR
             hc = brand_color.lstrip("#")
             if len(hc) == 6:
                 r, g, b = hc[0:2], hc[2:4], hc[4:6]
                 accent = "&H00" + b + g + r
         make_ass(words, ass_path, title=hook_title, accent=accent,
                  big=(caption_size == "big"))
-        burn_captions(reframed, ass_path, final)
+        finish_clip(reframed, final, ass_path=ass_path, normalize=normalize)
+    elif normalize:
+        finish_clip(reframed, final, ass_path=None, normalize=True)
     else:
-        run_ffmpeg(["-i", reframed, "-c", "copy", final])
+        run_ffmpeg(["-i", reframed, "-c", "copy", "-movflags", "+faststart", final])
 
     # cleanup intermediates
-    for p in (seg_path, ass_path):
-        try:
-            os.remove(p)
-        except OSError:
-            pass
-    # remove other intermediates
     for fn in os.listdir(out_dir):
-        if fn.startswith(f"clip_{idx}_") and not fn.endswith("_final.mp4") and not fn.endswith(".jpg"):
+        if (fn.startswith(f"clip_{idx}_") or fn.startswith(f"_rf_{idx}_")
+                or fn.startswith(f"_ks_")) \
+                and fn != f"clip_{idx}_final.mp4" and not fn.endswith(".jpg"):
             try:
                 os.remove(os.path.join(out_dir, fn))
             except OSError:
                 pass
-    # thumbnail
+    try:
+        os.remove(ass_path)
+    except OSError:
+        pass
     try:
         make_thumbnail(final, os.path.join(out_dir, f"clip_{idx}.jpg"), 1.0)
     except Exception:
