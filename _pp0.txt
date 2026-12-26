@@ -1,0 +1,124 @@
+import math
+import os
+import subprocess
+import json
+import sys
+import statistics
+
+WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cv_worker.py")
+
+# Speed knobs. veryfast is about 2-3x faster than fast on small CPUs.
+ENC_PRESET = os.environ.get("CLIPPER_PRESET", "veryfast")
+ENC_CRF = os.environ.get("CLIPPER_CRF", "22")
+
+ASPECTS = {
+    "9:16": (9, 16),
+    "1:1": (1, 1),
+    "16:9": (16, 9),
+    "4:5": (4, 5),
+}
+
+OUT_SIZES = {
+    "9:16": (720, 1280),
+    "1:1": (720, 720),
+    "16:9": (1280, 720),
+    "4:5": (720, 900),
+}
+
+OUT_SIZES_HIGH = {
+    "9:16": (1080, 1920),
+    "1:1": (1080, 1080),
+    "16:9": (1920, 1080),
+    "4:5": (1080, 1350),
+}
+
+
+def out_size(aspect, quality="720"):
+    """Return the output (width, height) for an aspect and quality."""
+    table = OUT_SIZES_HIGH if str(quality) == "1080" else OUT_SIZES
+    return table.get(aspect, table["9:16"])
+
+
+def crf_for(quality="720"):
+    """Use a sharper encode for 1080p. Keep the default CRF for 720p."""
+    return "20" if str(quality) == "1080" else ENC_CRF
+
+FILLER_WORDS = {"um", "uh", "like", "you know", "i mean", "sort of", "kind of",
+                "basically", "literally", "actually"}
+
+POWER_WORDS = {"secret", "hack", "mistake", "never", "always", "money", "free",
+               "stop", "don't", "must", "need", "best", "worst", "truth"}
+EMOTION_WORDS = {"love", "hate", "fear", "shocked", "amazing", "crazy"}
+
+
+def clean_word(w):
+    return w.strip().strip(".,!?;:\"'()").lower()
+
+
+def run_ffmpeg(args, timeout=None):
+    """Run ffmpeg with a time limit so one bad file cannot hang a job."""
+    if timeout is None:
+        try:
+            timeout = float(os.environ.get("CLIPPER_FFMPEG_TIMEOUT", "1800"))
+        except Exception:
+            timeout = 1800.0
+    try:
+        r = subprocess.run(["ffmpeg", "-y"] + args, capture_output=True, text=True,
+                           timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Video work took too long and was stopped. Try a shorter video.")
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr[-800:])
+    return r
+
+
+def probe(path):
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=width,height,r_frame_rate,duration",
+         "-of", "json", path],
+        capture_output=True, text=True, check=True, timeout=60,
+    )
+    return json.loads(r.stdout)["streams"][0]
+
+
+def detect_faces_per_frame(video_path, sample_every=6, start=None, end=None):
+    """Return list of (t, cx, cy) for frames where a face was found.
+
+    Runs in a child process so OpenCV memory leaves with that process.
+    t is an absolute time in the source video.
+    """
+    cmd = [sys.executable, WORKER, "faces", video_path]
+    if start is not None and end is not None:
+        cmd += [f"{float(start):.3f}", f"{float(end):.3f}"]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "face worker failed")[-400:])
+    return [tuple(x) for x in json.loads(r.stdout or "[]")]
+
+
+def smooth_centers(samples, total_dur, window=5):
+    """Build a smoothed cx,cy per second from sparse samples."""
+    if not samples:
+        return {0: (0.5, 0.35)}
+    bins = {}
+    for t, cx, cy in samples:
+        b = int(t)
+        bins.setdefault(b, []).append((cx, cy))
+    result = {}
+    last = (0.5, 0.35)
+    for sec in range(int(total_dur) + 2):
+        if sec in bins:
+            vs = bins[sec]
+            last = (float(statistics.median([v[0] for v in vs])),
+                    float(statistics.median([v[1] for v in vs])))
+        result[sec] = last
+    keys = sorted(result)
+    sm = {}
+    for i, k in enumerate(keys):
+        lo = max(0, i - window)
+        hi = min(len(keys), i + window + 1)
+        xs = [result[keys[j]][0] for j in range(lo, hi)]
+        ys = [result[keys[j]][1] for j in range(lo, hi)]
+        sm[k] = (sum(xs) / len(xs), sum(ys) / len(ys))
+    return sm
