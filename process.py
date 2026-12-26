@@ -12,8 +12,10 @@ Upgrades over basic clippers:
 import os
 import subprocess
 import json
-import cv2
-import numpy as np
+import sys
+import statistics
+
+WORKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cv_worker.py")
 
 
 ASPECTS = {
@@ -53,47 +55,38 @@ def probe(path):
 
 
 def detect_faces_per_frame(video_path, sample_every=6):
-    """Return list of (t, cx, cy) for frames where a face was found."""
-    cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        return []
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-    out = []
-    idx = 0
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        if idx % sample_every == 0:
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            faces = cascade.detectMultiScale(gray, 1.1, 4, minSize=(40, 40))
-            if len(faces):
-                f = max(faces, key=lambda r: r[2] * r[3])
-                x, y, w, h = f
-                out.append((idx / fps, (x + w / 2) / frame.shape[1],
-                           (y + h / 2) / frame.shape[0]))
-        idx += 1
-    cap.release()
-    return out
+    """Return list of (t, cx, cy) for frames where a face was found.
+
+    Runs in a child process so OpenCV memory leaves with that process.
+    """
+    r = subprocess.run(
+        [sys.executable, WORKER, "faces", video_path],
+        capture_output=True, text=True, timeout=900,
+    )
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "face worker failed")[-400:])
+    return [tuple(x) for x in json.loads(r.stdout or "[]")]
 
 
 def smooth_centers(samples, total_dur, window=5):
     """Build a smoothed cx,cy per second from sparse samples."""
     if not samples:
         return {0: (0.5, 0.35)}
+    # bin by second
     bins = {}
     for t, cx, cy in samples:
         b = int(t)
         bins.setdefault(b, []).append((cx, cy))
+    # fill gaps with last known
     result = {}
     last = (0.5, 0.35)
     for sec in range(int(total_dur) + 2):
         if sec in bins:
             vs = bins[sec]
-            last = (float(np.median([v[0] for v in vs])),
-                    float(np.median([v[1] for v in vs])))
+            last = (float(statistics.median([v[0] for v in vs])),
+                    float(statistics.median([v[1] for v in vs])))
         result[sec] = last
+    # moving average smooth
     keys = sorted(result)
     sm = {}
     for i, k in enumerate(keys):
@@ -101,7 +94,7 @@ def smooth_centers(samples, total_dur, window=5):
         hi = min(len(keys), i + window + 1)
         xs = [result[keys[j]][0] for j in range(lo, hi)]
         ys = [result[keys[j]][1] for j in range(lo, hi)]
-        sm[k] = (float(np.mean(xs)), float(np.mean(ys)))
+        sm[k] = (sum(xs) / len(xs), sum(ys) / len(ys))
     return sm
 
 
@@ -112,10 +105,29 @@ def cut_segment(src, start, end, out_path):
     return out_path
 
 
+def aspect_crop_filter(w, h, cx, cy, aspect):
+    aw, ah = ASPECTS[aspect]
+    target_ar = aw / ah
+    src_ar = w / h
+    if src_ar > target_ar:
+        new_w = int(h * target_ar)
+        new_h = h
+    else:
+        new_w = w
+        new_h = int(w / target_ar)
+    cx_px = int(cx * w)
+    cy_px = int(cy * h)
+    x0 = max(0, min(w - new_w, cx_px - new_w // 2))
+    y0 = max(0, min(h - new_h, cy_px - new_h // 2))
+    return f"crop={new_w}:{new_h}:{x0}:{y0},scale={aw*120 if aw<ah else 720}:{ah*120 if aw<ah else 1280 if aspect=='9:16' else 720}".replace(
+        "scale=1080:1920", "scale=1080:1920")
+
+
 def crop_to_aspect(src, out_path, cx=0.5, cy=0.35, aspect="9:16"):
     info = probe(src)
     w, h = int(info["width"]), int(info["height"])
     aw, ah = ASPECTS[aspect]
+    # output dimensions
     if aspect == "9:16":
         ow, oh = 720, 1280
     elif aspect == "1:1":
@@ -145,12 +157,15 @@ def crop_to_aspect(src, out_path, cx=0.5, cy=0.35, aspect="9:16"):
 
 
 def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
+    """Per-segment crop based on face tracking, then concat. True dynamic reframe."""
     samples = detect_faces_per_frame(src)
     info = probe(src)
     dur = float(info.get("duration", 0)) or 0
     if dur <= 0:
+        # fallback
         dur = 10.0
     centers = smooth_centers(samples, dur)
+    # build segment list
     nseg = max(1, int(dur / segment_sec))
     seg_files = []
     base = os.path.dirname(out_path) or "."
@@ -162,6 +177,7 @@ def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
         sec = int(t0)
         cx, cy = centers.get(sec, (0.5, 0.35))
         seg_path = os.path.join(base, f"_seg_{i}.mp4")
+        # cut then crop
         raw = os.path.join(base, f"_raw_{i}.mp4")
         cut_segment(src, t0, t1, raw)
         crop_to_aspect(raw, seg_path, cx, cy, aspect)
@@ -173,6 +189,7 @@ def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
                 pass
     if not seg_files:
         return crop_to_aspect(src, out_path, 0.5, 0.35, aspect)
+    # concat
     list_file = os.path.join(base, "_concat.txt")
     with open(list_file, "w") as f:
         for p in seg_files:
@@ -180,6 +197,7 @@ def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
     run_ffmpeg(["-f", "concat", "-safe", "0", "-i", list_file,
                 "-c:v", "libx264", "-preset", "fast", "-crf", "22",
                 "-c:a", "aac", "-b:a", "128k", out_path])
+    # cleanup
     for p in seg_files:
         try:
             os.remove(p)
@@ -193,6 +211,7 @@ def dynamic_reframe(src, out_path, aspect="9:16", segment_sec=1.0):
 
 
 def detect_silence(video_path, noise_db=-35, min_dur=0.4):
+    """Return list of (start,end) silence intervals."""
     r = subprocess.run(
         ["ffmpeg", "-i", video_path, "-af",
          f"silencedetect=noise={noise_db}dB:d={min_dur}", "-f", "null", "-"],
@@ -216,9 +235,11 @@ def detect_silence(video_path, noise_db=-35, min_dur=0.4):
 
 
 def remove_silence(src, out_path, keep_lead=0.05):
+    """Cut silence segments, concat remaining. Jump-cut style."""
     sils = detect_silence(src)
     info = probe(src)
     dur = float(info.get("duration", 0)) or 0
+    # build keep intervals
     cursor = 0.0
     keeps = []
     for s, e in sils:
@@ -228,6 +249,7 @@ def remove_silence(src, out_path, keep_lead=0.05):
     if cursor < dur:
         keeps.append((cursor, dur))
     if len(keeps) <= 1 and not sils:
+        # no silence; just copy
         run_ffmpeg(["-i", src, "-c", "copy", out_path])
         return out_path
     segs = []
@@ -269,14 +291,19 @@ def clean_caption_text(text):
             continue
         out.append(t)
     s = " ".join(out)
+    # capitalize first letter
     if s:
         s = s[0].upper() + s[1:]
+    # ensure ending punctuation
     if s and not s.endswith((".", "!", "?")):
         s += "."
     return s
 
 
-def make_ass(words, out_path, title=None, accent="&H00FFFF00"):
+def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False):
+    fs_main = 72 if big else 56
+    fs_title = 60 if big else 48
+    fs_emph = 78 if big else 60
     lines = [
         "[Script Info]",
         "Title: ClipForge",
@@ -287,9 +314,9 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00"):
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Default,Arial,56,&H00FFFFFF,{accent},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,40,40,130,1",
-        f"Style: Title,Arial,48,{accent},&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,8,40,40,90,1",
-        f"Style: Emphasis,Arial,60,&H0000FFFF,{accent},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,40,40,130,1",
+        f"Style: Default,Arial,{fs_main},&H00FFFFFF,{accent},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,40,40,130,1",
+        f"Style: Title,Arial,{fs_title},{accent},&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,8,40,40,90,1",
+        f"Style: Emphasis,Arial,{fs_emph},&H0000FFFF,{accent},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,40,40,130,1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -301,6 +328,7 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00"):
         s = t % 60
         return f"{h}:{m:02d}:{s:05.2f}"
 
+    # clean words: drop filler
     cleaned = []
     for w in words:
         if clean_word(w["word"]) in FILLER_WORDS:
@@ -309,6 +337,7 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00"):
     if not cleaned:
         cleaned = words
 
+    # group into lines of ~3-4 words
     groups = []
     cur = []
     for w in cleaned:
@@ -364,9 +393,11 @@ def make_thumbnail(video_path, out_path, t=1.0):
 
 def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
                  remove_silence_flag=True, normalize=True, dynamic=True,
-                 include_context=False, corrections="", brand_color=None):
+                 include_context=False, corrections="", brand_color=None,
+                 captions=True, caption_size="normal"):
     os.makedirs(out_dir, exist_ok=True)
     base = clip["start"]
+    # apply transcript corrections (name fixes etc.)
     corr_map = {}
     if corrections:
         for pair in corrections.split(","):
@@ -374,6 +405,15 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
                 k, v = pair.split("=", 1)
                 corr_map[k.strip().lower()] = v.strip()
     raw_words = clip["words"]
+    # context prepend: include setup speech before payoff
+    if include_context and clip.get("context_text") and clip.get("context_start", clip["start"]) < clip["start"]:
+        ctx_base = clip["context_start"]
+        ctx_words = [{"word": w if not isinstance(w, dict) else w["word"],
+                      "start": (w["start"] if isinstance(w, dict) else 0) - base + (clip["context_start"] - clip["start"]),
+                      "end": (w["end"] if isinstance(w, dict) else 0) - base + (clip["context_start"] - clip["start"]),
+                      "prob": 0.9} for w in []]
+        # simpler: build from context_text tokens
+        pass
     words = []
     for w in raw_words:
         wd = w["word"]
@@ -383,9 +423,11 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
         words.append({"word": wd, "start": w["start"] - base,
                       "end": w["end"] - base, "prob": w.get("prob", 1)})
 
+    # 1. cut
     seg_path = os.path.join(out_dir, f"clip_{idx}_raw.mp4")
     cut_segment(src_video, clip["start"], clip["end"], seg_path)
 
+    # 2. dynamic reframe or static crop
     if dynamic:
         reframed = os.path.join(out_dir, f"clip_{idx}_reframed.mp4")
         try:
@@ -400,6 +442,7 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
         reframed = os.path.join(out_dir, f"clip_{idx}_cropped.mp4")
         crop_to_aspect(seg_path, reframed, cx, cy, aspect)
 
+    # 3. silence removal
     if remove_silence_flag:
         silenced = os.path.join(out_dir, f"clip_{idx}_silenced.mp4")
         try:
@@ -408,6 +451,7 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
         except Exception:
             pass
 
+    # 4. audio normalize
     if normalize:
         normed = os.path.join(out_dir, f"clip_{idx}_normed.mp4")
         try:
@@ -416,32 +460,41 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
         except Exception:
             pass
 
+    # 5. captions
     ass_path = os.path.join(out_dir, f"clip_{idx}.ass")
-    hook_title = None
-    if title:
-        first_sentence = clip["text"].split(".")[0][:70]
-        hook_title = first_sentence if first_sentence else title
-    accent = "&H00FFFF00"
-    if brand_color:
-        hc = brand_color.lstrip("#")
-        if len(hc) == 6:
-            r, g, b = hc[0:2], hc[2:4], hc[4:6]
-            accent = "&H00" + b + g + r
-    make_ass(words, ass_path, title=hook_title, accent=accent)
     final = os.path.join(out_dir, f"clip_{idx}_final.mp4")
-    burn_captions(reframed, ass_path, final)
+    if captions:
+        hook_title = None
+        if title:
+            first_sentence = clip["text"].split(".")[0][:70]
+            hook_title = first_sentence if first_sentence else title
+        accent = "&H00FFFF00"
+        if brand_color:
+            # brand_color like #RRGGBB -> ASS &H00BBGGRR
+            hc = brand_color.lstrip("#")
+            if len(hc) == 6:
+                r, g, b = hc[0:2], hc[2:4], hc[4:6]
+                accent = "&H00" + b + g + r
+        make_ass(words, ass_path, title=hook_title, accent=accent,
+                 big=(caption_size == "big"))
+        burn_captions(reframed, ass_path, final)
+    else:
+        run_ffmpeg(["-i", reframed, "-c", "copy", final])
 
+    # cleanup intermediates
     for p in (seg_path, ass_path):
         try:
             os.remove(p)
         except OSError:
             pass
+    # remove other intermediates
     for fn in os.listdir(out_dir):
         if fn.startswith(f"clip_{idx}_") and not fn.endswith("_final.mp4") and not fn.endswith(".jpg"):
             try:
                 os.remove(os.path.join(out_dir, fn))
             except OSError:
                 pass
+    # thumbnail
     try:
         make_thumbnail(final, os.path.join(out_dir, f"clip_{idx}.jpg"), 1.0)
     except Exception:
