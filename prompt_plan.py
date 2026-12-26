@@ -306,6 +306,31 @@ def parse_prompt(prompt):
     elif re.search(r"\bvibrant\b|\bcolorful\b|\bpunchy\b|\bsaturated\b", p):
         out["color_grade"] = "vibrant"
 
+    # Viral sound effects.
+    if re.search(r"\bno sound (?:effect|fx)\b|\bwithout (?:sound|sfx)\b", p):
+        out["sound_effect"] = "none"
+    elif re.search(r"\blaugh(?:ter)?\b|\blol\b|\bgiggle\b", p):
+        out["sound_effect"] = "laugh"
+    elif re.search(r"\bapplause\b|\bclap(?:ping)?\b", p):
+        out["sound_effect"] = "applause"
+    elif re.search(r"\bwhoosh\b", p):
+        out["sound_effect"] = "whoosh"
+    elif re.search(r"\bpop\b", p):
+        out["sound_effect"] = "pop"
+    elif re.search(r"\bding\b", p):
+        out["sound_effect"] = "ding"
+    elif re.search(r"\bimpact\b", p):
+        out["sound_effect"] = "impact"
+
+
+    # Viral visual effects.
+    if re.search(r"\bno (?:shake|flash|visual effect|fx)\b", p):
+        out["visual_effect"] = "none"
+    elif re.search(r"\bshake\b|\bshaky\b", p):
+        out["visual_effect"] = "shake"
+    elif re.search(r"\bflash\b", p):
+        out["visual_effect"] = "flash"
+
     # Topic focus ("funny parts", "about pricing").
     focus, label = _parse_focus(p)
     if focus:
@@ -358,6 +383,10 @@ def describe(settings):
         items.append("fade transitions")
     if settings.get("color_grade") and settings.get("color_grade") != "none":
         items.append(settings["color_grade"] + " grade")
+    if settings.get("sound_effect") and settings.get("sound_effect") != "none":
+        items.append("sfx: " + str(settings["sound_effect"]))
+    if settings.get("visual_effect") and settings.get("visual_effect") != "none":
+        items.append("fx: " + str(settings["visual_effect"]))
     if settings.get("focus"):
         items.append("focus: " + str(settings.get("focus_label") or settings["focus"]))
     if settings.get("title"):
