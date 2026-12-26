@@ -54,11 +54,14 @@ def release_model():
 
 
 def probe_duration(video_path):
-    r = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "default=nw=1:nk=1", video_path],
-        capture_output=True, text=True,
-    )
+    try:
+        r = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=nw=1:nk=1", video_path],
+            capture_output=True, text=True, timeout=60,
+        )
+    except Exception:
+        return 0.0
     try:
         return float(r.stdout.strip())
     except Exception:
@@ -72,7 +75,10 @@ def extract_audio_chunk(video_path, start=0.0, length=None):
         cmd += ["-t", str(length)]
     cmd += ["-i", video_path, "-vn", "-acodec", "pcm_f32le",
             "-ar", str(SAMPLE_RATE), "-ac", "1", "-f", "f32le", "pipe:1"]
-    r = subprocess.run(cmd, capture_output=True, check=True)
+    try:
+        r = subprocess.run(cmd, capture_output=True, check=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Audio reading took too long and was stopped.")
     return np.frombuffer(r.stdout, dtype=np.float32).copy()
 
 

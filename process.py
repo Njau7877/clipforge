@@ -73,8 +73,18 @@ def clean_word(w):
     return w.strip().strip(".,!?;:\"'()").lower()
 
 
-def run_ffmpeg(args):
-    r = subprocess.run(["ffmpeg", "-y"] + args, capture_output=True, text=True)
+def run_ffmpeg(args, timeout=None):
+    """Run ffmpeg with a time limit so one bad file cannot hang a job."""
+    if timeout is None:
+        try:
+            timeout = float(os.environ.get("CLIPPER_FFMPEG_TIMEOUT", "1800"))
+        except Exception:
+            timeout = 1800.0
+    try:
+        r = subprocess.run(["ffmpeg", "-y"] + args, capture_output=True, text=True,
+                           timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Video work took too long and was stopped. Try a shorter video.")
     if r.returncode != 0:
         raise RuntimeError(r.stderr[-800:])
     return r
@@ -85,7 +95,7 @@ def probe(path):
         ["ffprobe", "-v", "error", "-select_streams", "v:0",
          "-show_entries", "stream=width,height,r_frame_rate,duration",
          "-of", "json", path],
-        capture_output=True, text=True, check=True,
+        capture_output=True, text=True, check=True, timeout=60,
     )
     return json.loads(r.stdout)["streams"][0]
 
@@ -166,6 +176,7 @@ def encode_crop(src, start, end, out_path, rect, ow, oh, crf=None):
     run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}",
                 "-i", src, "-vf", vf,
                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
+                "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k",
                 "-avoid_negative_ts", "make_zero", out_path])
     return out_path
@@ -181,6 +192,7 @@ def encode_blur(src, start, end, out_path, ow, oh, crf=None):
     run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}",
                 "-i", src, "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
+                "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "128k",
                 "-avoid_negative_ts", "make_zero", out_path])
     return out_path
@@ -500,7 +512,8 @@ def finish_clip(src, out_path, ass_path=None, normalize=False, crf=None):
     if ass_path:
         escaped = ass_path.replace("\\", "/").replace(":", "\\:")
         args += ["-vf", f"ass='{escaped}'",
-                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF]
+                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
+                 "-pix_fmt", "yuv420p"]
     else:
         args += ["-c:v", "copy"]
     if normalize:
