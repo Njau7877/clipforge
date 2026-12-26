@@ -26,32 +26,64 @@ JOBS = {}
 JOB_LOCK = threading.Lock()
 
 
+def gen_metadata(clip):
+    text = clip.get("text", "")
+    first = text.split(".")[0][:80] if text else "Clip"
+    title = first if first else "Clip"
+    toks = set(text.lower().split())
+    tags = ["#shorts", "#viral"]
+    for w in ("money", "secret", "hack", "fitness", "tech", "business", "mindset"):
+        if w in toks:
+            tags.append("#" + w)
+    tags = list(dict.fromkeys(tags))[:8]
+    desc = text[:200] + ("..." if len(text) > 200 else "")
+    return {"title": title, "description": desc, "hashtags": " ".join(tags)}
+
+
 def update_job(jid, **kw):
     with JOB_LOCK:
         JOBS[jid].update(kw)
 
 
-def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence, normalize, dynamic):
+def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence, normalize, dynamic,
+                 auto, include_context, corrections, brand_color):
     job_dir = WORK_DIR / jid
     job_dir.mkdir(exist_ok=True)
     try:
         update_job(jid, status="transcribing", progress=0.05, message="Transcribing audio...")
         def prog(stage, p):
             update_job(jid, status=stage, progress=0.05 + p * 0.35)
-        segments, dur = transcribe(video_path, progress=prog)
+        segments, dur, lang = transcribe(video_path, progress=prog)
+        update_job(jid, language=lang)
+        if auto:
+            try:
+                from analyze import auto_params
+                ap = auto_params(segments, dur)
+                duration = ap["duration"]
+                count = ap["count"]
+                aspect = ap["aspect"]
+                remove_silence = ap["remove_silence"]
+                normalize = ap["normalize"]
+                dynamic = ap["dynamic"]
+                update_job(jid, message=f"Auto: {duration}s clips, {count} of them, {aspect}.")
+            except Exception:
+                pass
         update_job(jid, status="analyzing", progress=0.45, message="Scoring highlights...")
         try:
             from scenes import detect_scenes
             scenes = detect_scenes(video_path)
         except Exception:
             scenes = None
-        clips = find_clips(segments, duration=duration, count=count, scenes=scenes)
+        clips = find_clips(segments, duration=duration, count=count, scenes=scenes,
+                           context_sec=4.0 if include_context else 0.0)
         if not clips:
             update_job(jid, status="error", progress=1.0, message="No clips found.")
             return
         update_job(jid, status="processing", progress=0.5, message=f"Cutting {len(clips)} clips...",
                    clips=[{"index": c["index"], "start": c["start"], "end": c["end"],
-                           "score": c["score"], "text": c["text"][:120]} for c in clips])
+                           "score": c["score"], "text": c["text"][:120],
+                           "reasons": c.get("reasons", []),
+                           "context_text": c.get("context_text", "")} for c in clips])
         out_dir = job_dir / "clips"
         out_dir.mkdir(exist_ok=True)
         done = [None] * len(clips)
@@ -63,12 +95,17 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
             hook_title = hook if (title and hook) else None
             final = process_clip(video_path, c, str(out_dir), c["index"], title=hook_title,
                                  aspect=aspect, remove_silence_flag=remove_silence,
-                                 normalize=normalize, dynamic=dynamic)
+                                 normalize=normalize, dynamic=dynamic,
+                                 include_context=include_context,
+                                 corrections=corrections, brand_color=brand_color)
             thumb = str(out_dir / ("clip_%d.jpg" % c["index"]))
             if not os.path.exists(thumb):
                 thumb = None
+            meta = gen_metadata(c)
             return {"index": c["index"], "path": final, "thumb": thumb,
-                    "start": c["start"], "end": c["end"], "score": c["score"]}
+                    "start": c["start"], "end": c["end"], "score": c["score"],
+                    "title": meta["title"], "description": meta["description"],
+                    "hashtags": meta["hashtags"]}
 
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=2) as ex:
@@ -84,6 +121,8 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
 
 async def create_job(request: Request):
     form = await request.form()
+    auto = form.get("auto", "on") == "on"
+    include_context = form.get("include_context", "on") == "on"
     duration = int(form.get("duration", 30))
     count = int(form.get("count", 5))
     title = form.get("title", "").strip() or None
@@ -91,6 +130,8 @@ async def create_job(request: Request):
     remove_silence = form.get("remove_silence", "on") == "on"
     normalize = form.get("normalize", "on") == "on"
     dynamic = form.get("dynamic", "on") == "on"
+    corrections = form.get("corrections", "").strip()
+    brand_color = form.get("brand_color", "").strip() or None
     url = form.get("url", "").strip()
     upload = form.get("file")
     jid = uuid.uuid4().hex[:12]
@@ -116,7 +157,8 @@ async def create_job(request: Request):
         JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0,
                       "message": "Queued.", "clips": [], "done": [], "clip_count": 0}
     threading.Thread(target=run_pipeline, args=(jid, video_path, duration, count, title,
-                     aspect, remove_silence, normalize, dynamic), daemon=True).start()
+                     aspect, remove_silence, normalize, dynamic, auto, include_context,
+                     corrections, brand_color), daemon=True).start()
     return JSONResponse({"job_id": jid})
 
 
@@ -126,12 +168,13 @@ async def job_status(request: Request):
         job = JOBS.get(jid)
     if not job:
         return JSONResponse({"error": "not found"}, status_code=404)
-    # strip internal paths
     safe = {k: v for k, v in job.items() if k != "done"}
     if "done" in job:
         safe["done"] = [{"index": d["index"], "start": d["start"],
                          "end": d["end"], "score": d["score"],
-                         "thumb": d.get("thumb")} for d in job["done"]]
+                         "thumb": d.get("thumb"),
+                         "title": d.get("title"), "description": d.get("description"),
+                         "hashtags": d.get("hashtags")} for d in job["done"]]
     return JSONResponse(safe)
 
 
@@ -158,7 +201,7 @@ async def download_clip(request: Request):
     for d in job.get("done", []):
         if str(d["index"]) == str(idx):
             return FileResponse(d["path"], filename=f"clip_{idx}.mp4", media_type="video/mp4")
-    return JSONResponse({"error": "clip not found"}, status_code=404)
+    return JSONResponse({"error": "not found"}, status_code=404)
 
 
 async def download_zip(request: Request):
@@ -301,10 +344,17 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 </div>
 </div>
 <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="auto" checked style="width:auto;margin:0"> Auto (AI picks settings)</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="include_context" checked style="width:auto;margin:0"> Include setup before payoff</label>
 <label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="dynamic" checked style="width:auto;margin:0"> Dynamic reframe</label>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
 <label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="remove_silence" checked style="width:auto;margin:0"> Remove silence</label>
 <label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="normalize" checked style="width:auto;margin:0"> Normalize audio</label>
+<div><label>Brand color</label><input type="color" name="brand_color" value="#22d3ee" style="height:38px;padding:2px"></div>
 </div>
+<label>Transcript corrections (optional, name=fix pairs)</label>
+<input type="text" name="corrections" placeholder="e.g. jon=John, aye=AI">
 <button class="btn" id="go" type="submit">Forge clips</button>
 </form>
 <div class="progress"><div class="bar" id="bar" style="width:0%"></div></div>
@@ -361,7 +411,8 @@ form.addEventListener('submit',async e=>{
       const box=document.getElementById('clips');box.innerHTML='';
       (s.done||[]).forEach(c=>{
         const div=document.createElement('div');div.className='clip';
-        div.innerHTML=`<div class="idx">${c.index}</div><div class="meta"><div class="t">Clip ${c.index} · ${c.start}s–${c.end}s</div><div class="s">score ${c.score}</div></div><a href="/api/jobs/${id}/clips/${c.index}" download>Download</a>`;
+        div.innerHTML=`<div class="idx">${c.index}</div><div class="meta"><div class="t">${c.title||('Clip '+c.index)} · ${c.start}s–${c.end}s</div><div class="s">score ${c.score} · ${c.hashtags||''}</div></div><a href="/api/jobs/${id}/clips/${c.index}" download>Download</a>`;
+        if(c.description){const d=document.createElement('div');d.style.cssText='font-size:11px;color:var(--muted);margin:6px 0 0 44px';d.textContent=c.description;div.appendChild(d);}
         box.appendChild(div);
       });
       const z=document.createElement('div');z.style.marginTop='12px';
