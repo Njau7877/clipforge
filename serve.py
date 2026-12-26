@@ -57,6 +57,38 @@ def update_job(jid, **kw):
         JOBS[jid].update(kw)
 
 
+def cleanup_old_work(max_age_hours=3.0):
+    """Delete old job folders so the small free disk does not fill up."""
+    cutoff = time.time() - max_age_hours * 3600
+    try:
+        for d in WORK_DIR.iterdir():
+            if not d.is_dir():
+                continue
+            with JOB_LOCK:
+                if d.name in JOBS:
+                    continue
+            try:
+                if d.stat().st_mtime < cutoff:
+                    shutil.rmtree(d, ignore_errors=True)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
+def cleanup_job_input(job_dir):
+    """Drop the uploaded source after the clips exist to free disk."""
+    try:
+        for p in job_dir.iterdir():
+            if p.is_file() and not p.name.startswith("clip"):
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+    except OSError:
+        pass
+
+
 def run_transcribe_job(video_path, job_dir, jid):
     """Run transcription in a child process. Model memory leaves with it."""
     out_json = job_dir / "_transcript.json"
@@ -228,6 +260,8 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
         with JOB_LOCK:
             for k in ("_clips", "_params", "_review_event", "approved", "candidates"):
                 JOBS[jid].pop(k, None)
+        cleanup_job_input(job_dir)
+        cleanup_old_work()
         return
     except Exception as e:
         update_job(jid, status="error", progress=1.0, message=str(e)[:300])
@@ -237,6 +271,7 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
 
 
 async def create_job(request: Request):
+    cleanup_old_work()
     form = await request.form()
     auto = form.get("auto") == "on"
     include_context = form.get("include_context") == "on"
@@ -394,7 +429,7 @@ async def readyz(request: Request):
 
 
 async def version(request: Request):
-    return JSONResponse({"name": "clipper", "version": "1.1.0"})
+    return JSONResponse({"name": "clipper", "version": "1.2.0"})
 
 
 async def index(request: Request):
@@ -467,7 +502,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <div class="wrap">
 <header>
 <div class="logo">Clip<span>Forge</span></div>
-<span class="badge">v1.1 · prompt + voice</span>
+<span class="badge">v1.2 · faster + prompt + voice</span>
 </header>
 <div class="hero">
 <h1>Turn long videos into <span class="grad">viral clips</span> automatically</h1>
