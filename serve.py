@@ -1,1 +1,515 @@
-RESTORE_SERVE_PLACEHOLDER
+"""High-end web app for the automated clipping tool."""
+import os
+import uuid
+import json
+import threading
+import shutil
+import zipfile
+import time
+from pathlib import Path
+
+from starlette.applications import Starlette
+from starlette.routing import Route, Mount
+from starlette.responses import JSONResponse, HTMLResponse, FileResponse
+from starlette.staticfiles import StaticFiles
+from starlette.requests import Request
+import uvicorn
+
+from transcribe import transcribe
+from analyze import find_clips
+from process import process_clip
+
+BASE_DIR = Path(__file__).parent
+WORK_DIR = BASE_DIR / "work"
+WORK_DIR.mkdir(exist_ok=True)
+JOBS = {}
+JOB_LOCK = threading.Lock()
+
+
+def gen_metadata(clip):
+    """Generate title, description, hashtags for a clip."""
+    text = clip.get("text", "")
+    first = text.split(".")[0][:80] if text else "Clip"
+    title = first if first else "Clip"
+    toks = set(text.lower().split())
+    tags = ["#shorts", "#viral"]
+    for w in ("money", "secret", "hack", "fitness", "tech", "business", "mindset"):
+        if w in toks:
+            tags.append("#" + w)
+    tags = list(dict.fromkeys(tags))[:8]
+    desc = text[:200] + ("..." if len(text) > 200 else "")
+    return {"title": title, "description": desc, "hashtags": " ".join(tags)}
+
+
+def update_job(jid, **kw):
+    with JOB_LOCK:
+        JOBS[jid].update(kw)
+
+
+def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence, normalize, dynamic,
+                 auto, include_context, corrections, brand_color):
+    job_dir = WORK_DIR / jid
+    job_dir.mkdir(exist_ok=True)
+    try:
+        update_job(jid, status="transcribing", progress=0.05, message="Transcribing audio...")
+        def prog(stage, p):
+            update_job(jid, status=stage, progress=0.05 + p * 0.35)
+        segments, dur, lang = transcribe(video_path, progress=prog)
+        update_job(jid, language=lang)
+        if auto:
+            try:
+                from analyze import auto_params
+                ap = auto_params(segments, dur)
+                duration = ap["duration"]
+                count = ap["count"]
+                aspect = ap["aspect"]
+                remove_silence = ap["remove_silence"]
+                normalize = ap["normalize"]
+                dynamic = ap["dynamic"]
+                update_job(jid, message=f"Auto: {duration}s clips, {count} of them, {aspect}.")
+            except Exception:
+                pass
+        update_job(jid, status="analyzing", progress=0.45, message="Scoring highlights...")
+        try:
+            from scenes import detect_scenes
+            scenes = detect_scenes(video_path)
+        except Exception:
+            scenes = None
+        clips = find_clips(segments, duration=duration, count=count, scenes=scenes,
+                           context_sec=4.0 if include_context else 0.0)
+        if not clips:
+            update_job(jid, status="error", progress=1.0, message="No clips found.")
+            return
+        update_job(jid, status="review", progress=0.5,
+                   message=f"Review {len(clips)} candidates. Approve or drop each.",
+                   candidates=[{"index": c["index"], "start": c["start"], "end": c["end"],
+                               "score": c["score"], "text": c["text"][:200],
+                               "reasons": c.get("reasons", []),
+                               "context_text": c.get("context_text", "")} for c in clips])
+        with JOB_LOCK:
+            JOBS[jid]["_clips"] = clips
+            JOBS[jid]["_params"] = {
+                "video_path": video_path, "title": title, "aspect": aspect,
+                "remove_silence": remove_silence, "normalize": normalize,
+                "dynamic": dynamic, "include_context": include_context,
+                "corrections": corrections, "brand_color": brand_color,
+            }
+            JOBS[jid]["_review_event"] = threading.Event()
+        JOBS[jid]["_review_event"].wait()
+        with JOB_LOCK:
+            approved = JOBS[jid].get("approved", [c["index"] for c in clips])
+            params = JOBS[jid]["_params"]
+            clips_to_process = [c for c in JOBS[jid]["_clips"] if c["index"] in approved]
+        if not clips_to_process:
+            update_job(jid, status="error", progress=1.0, message="No clips approved.")
+            return
+        update_job(jid, status="processing", progress=0.55,
+                   message=f"Cutting {len(clips_to_process)} clips...")
+        out_dir = (WORK_DIR / jid / "clips")
+        out_dir.mkdir(exist_ok=True)
+        done = [None] * len(clips_to_process)
+
+        def worker(i, c):
+            update_job(jid, progress=0.55 + (i / len(clips_to_process)) * 0.4,
+                       message=f"Processing clip {i+1}/{len(clips_to_process)}...")
+            hook = (c["text"].split(".")[0][:60] if c["text"] else None)
+            hook_title = hook if (title and hook) else None
+            final = process_clip(params["video_path"], c, str(out_dir), c["index"],
+                                 title=hook_title, aspect=params["aspect"],
+                                 remove_silence_flag=params["remove_silence"],
+                                 normalize=params["normalize"], dynamic=params["dynamic"],
+                                 include_context=params["include_context"],
+                                 corrections=params["corrections"],
+                                 brand_color=params["brand_color"])
+            thumb = str(out_dir / ("clip_%d.jpg" % c["index"]))
+            if not os.path.exists(thumb):
+                thumb = None
+            meta = gen_metadata(c)
+            return {"index": c["index"], "path": final, "thumb": thumb,
+                    "start": c["start"], "end": c["end"], "score": c["score"],
+                    "title": meta["title"], "description": meta["description"],
+                    "hashtags": meta["hashtags"]}
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            futures = [ex.submit(worker, i, c) for i, c in enumerate(clips_to_process)]
+            for i, f in enumerate(futures):
+                done[i] = f.result()
+        done = [d for d in done if d]
+        update_job(jid, status="done", progress=1.0, message="Done.",
+                   done=done, clip_count=len(done))
+        return
+    except Exception as e:
+        update_job(jid, status="error", progress=1.0, message=str(e)[:300])
+
+
+async def create_job(request: Request):
+    form = await request.form()
+    auto = form.get("auto", "on") == "on"
+    include_context = form.get("include_context", "on") == "on"
+    duration = int(form.get("duration", 30))
+    count = int(form.get("count", 5))
+    title = form.get("title", "").strip() or None
+    aspect = form.get("aspect", "9:16")
+    remove_silence = form.get("remove_silence", "on") == "on"
+    normalize = form.get("normalize", "on") == "on"
+    dynamic = form.get("dynamic", "on") == "on"
+    corrections = form.get("corrections", "").strip()
+    brand_color = form.get("brand_color", "").strip() or None
+    url = form.get("url", "").strip()
+    upload = form.get("file")
+    jid = uuid.uuid4().hex[:12]
+    job_dir = WORK_DIR / jid
+    job_dir.mkdir(exist_ok=True)
+    video_path = None
+    if upload and getattr(upload, "filename", None):
+        video_path = str(job_dir / upload.filename)
+        with open(video_path, "wb") as f:
+            while True:
+                chunk = await upload.read(1024 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+    elif url:
+        video_path = str(job_dir / "input.mp4")
+        import subprocess
+        subprocess.run(["yt-dlp", "-f", "best[ext=mp4]/best", "-o", video_path, url],
+                       check=True, capture_output=True)
+    else:
+        return JSONResponse({"error": "no input"}, status_code=400)
+    with JOB_LOCK:
+        JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0,
+                      "message": "Queued.", "clips": [], "done": [], "clip_count": 0}
+    threading.Thread(target=run_pipeline, args=(jid, video_path, duration, count, title,
+                     aspect, remove_silence, normalize, dynamic, auto, include_context,
+                     corrections, brand_color), daemon=True).start()
+    return JSONResponse({"job_id": jid})
+
+
+async def job_status(request: Request):
+    jid = request.path_params["jid"]
+    with JOB_LOCK:
+        job = JOBS.get(jid)
+    if not job:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    internal = {"_clips", "_params", "_review_event", "approved"}
+    safe = {k: v for k, v in job.items() if k != "done" and k not in internal}
+    if "done" in job:
+        safe["done"] = [{"index": d["index"], "start": d["start"],
+                         "end": d["end"], "score": d["score"],
+                         "thumb": d.get("thumb"),
+                         "title": d.get("title"), "description": d.get("description"),
+                         "hashtags": d.get("hashtags")} for d in job["done"]]
+    return JSONResponse(safe)
+
+
+async def submit_review(request: Request):
+    jid = request.path_params["jid"]
+    with JOB_LOCK:
+        job = JOBS.get(jid)
+    if not job or job.get("status") != "review":
+        return JSONResponse({"error": "not in review"}, status_code=400)
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    approved = data.get("approved", [])
+    with JOB_LOCK:
+        JOBS[jid]["approved"] = [int(x) for x in approved]
+        ev = JOBS[jid].get("_review_event")
+    if ev:
+        ev.set()
+    return JSONResponse({"ok": True})
+
+
+async def download_thumb(request: Request):
+    jid = request.path_params["jid"]
+    idx = request.path_params["idx"]
+    with JOB_LOCK:
+        job = JOBS.get(jid)
+    if not job or job.get("status") != "done":
+        return JSONResponse({"error": "not ready"}, status_code=404)
+    for d in job.get("done", []):
+        if str(d["index"]) == str(idx) and d.get("thumb"):
+            return FileResponse(d["thumb"], media_type="image/jpeg")
+    return JSONResponse({"error": "not found"}, status_code=404)
+
+
+async def download_clip(request: Request):
+    jid = request.path_params["jid"]
+    idx = request.path_params["idx"]
+    with JOB_LOCK:
+        job = JOBS.get(jid)
+    if not job or job.get("status") != "done":
+        return JSONResponse({"error": "not ready"}, status_code=404)
+    for d in job.get("done", []):
+        if str(d["index"]) == str(idx):
+            return FileResponse(d["path"], filename=f"clip_{idx}.mp4", media_type="video/mp4")
+    return JSONResponse({"error": "clip not found"}, status_code=404)
+
+
+async def download_zip(request: Request):
+    jid = request.path_params["jid"]
+    with JOB_LOCK:
+        job = JOBS.get(jid)
+    if not job or job.get("status") != "done":
+        return JSONResponse({"error": "not ready"}, status_code=404)
+    job_dir = WORK_DIR / jid
+    zip_path = job_dir / "clips.zip"
+    if not zip_path.exists():
+        with zipfile.ZipFile(zip_path, "w") as z:
+            for d in job.get("done", []):
+                z.write(d["path"], arcname=f"clip_{d['index']}.mp4")
+    return FileResponse(str(zip_path), filename="clips.zip", media_type="application/zip")
+
+
+async def healthz(request: Request):
+    return JSONResponse({"status": "ok"})
+
+
+async def readyz(request: Request):
+    return JSONResponse({"status": "ready"})
+
+
+async def version(request: Request):
+    return JSONResponse({"name": "clipper", "version": "1.0.0"})
+
+
+async def index(request: Request):
+    return HTMLResponse(INDEX_HTML)
+
+
+INDEX_HTML = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ClipForge — Automated Clipping Tool</title>
+<style>
+:root{--bg:#0a0e17;--bg2:#111827;--card:#151c2c;--border:#1f2937;--text:#e5e7eb;--muted:#9ca3af;--accent:#22d3ee;--accent2:#a78bfa;--good:#34d399;--warn:#fbbf24}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.wrap{max-width:1100px;margin:0 auto;padding:32px 24px}
+header{display:flex;align-items:center;justify-content:space-between;margin-bottom:40px}
+.logo{font-size:22px;font-weight:700;letter-spacing:-.5px}
+.logo span{color:var(--accent)}
+.badge{font-size:11px;padding:4px 10px;border-radius:999px;background:rgba(34,211,238,.12);color:var(--accent);border:1px solid rgba(34,211,238,.3)}
+.hero{text-align:center;margin-bottom:48px}
+.hero h1{font-size:44px;font-weight:800;letter-spacing:-1.5px;line-height:1.1;margin-bottom:14px}
+.hero h1 .grad{background:linear-gradient(120deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{color:var(--muted);font-size:17px;max-width:640px;margin:0 auto}
+.grid{display:grid;grid-template-columns:1.1fr .9fr;gap:24px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px}
+.card h2{font-size:16px;font-weight:600;margin-bottom:16px;color:var(--text)}
+label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px}
+input,select,textarea{width:100%;background:var(--bg2);border:1px solid var(--border);color:var(--text);padding:11px 14px;border-radius:10px;font-size:14px;margin-bottom:14px;font-family:inherit}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
+.drop{border:2px dashed var(--border);border-radius:12px;padding:36px 20px;text-align:center;color:var(--muted);cursor:pointer;transition:.2s;margin-bottom:14px}
+.drop:hover,.drop.over{border-color:var(--accent);color:var(--text);background:rgba(34,211,238,.04)}
+.drop input{display:none}
+.btn{background:linear-gradient(120deg,var(--accent),var(--accent2));color:#0a0e17;border:none;padding:12px 24px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;width:100%;transition:.15s}
+.btn:hover{transform:translateY(-1px);box-shadow:0 8px 24px rgba(34,211,238,.25)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:20px}
+.stat{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:14px}
+.stat .n{font-size:24px;font-weight:700;color:var(--accent)}
+.stat .l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-top:2px}
+.progress{height:6px;background:var(--bg2);border-radius:999px;overflow:hidden;margin:12px 0}
+.progress .bar{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .3s}
+.log{font-size:12px;color:var(--muted);margin-top:8px;min-height:18px}
+.clips{margin-top:20px}
+.clip{display:flex;align-items:center;gap:12px;padding:12px;background:var(--bg2);border:1px solid var(--border);border-radius:10px;margin-bottom:8px}
+.clip .idx{width:32px;height:32px;border-radius:8px;background:rgba(34,211,238,.12);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.clip .meta{flex:1}
+.clip .meta .t{font-size:13px;font-weight:600}
+.clip .meta .s{font-size:11px;color:var(--muted);margin-top:2px}
+.clip a{color:var(--accent);font-size:12px;text-decoration:none;padding:6px 12px;border:1px solid rgba(34,211,238,.3);border-radius:8px}
+.clip a:hover{background:rgba(34,211,238,.08)}
+.features{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}
+.feat{font-size:12px;color:var(--muted);padding:8px 10px;background:var(--bg2);border-radius:8px;border:1px solid var(--border)}
+.feat b{color:var(--text)}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.hero h1{font-size:32px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="logo">Clip<span>Forge</span></div>
+<span class="badge">v1.0 · paper-safe</span>
+</header>
+<div class="hero">
+<h1>Turn long videos into <span class="grad">viral clips</span> automatically</h1>
+<p>Upload a video or paste a link. We transcribe, score every moment, cut the best clips, crop to vertical, and burn captions. Ready to post.</p>
+</div>
+<div class="grid">
+<div class="card">
+<h2>Input</h2>
+<form id="form">
+<div class="drop" id="drop">
+<p>Drop a video here or click to browse</p>
+<input type="file" id="file" name="file" accept="video/*">
+</div>
+<label>Or paste a URL (YouTube, etc.)</label>
+<input type="url" name="url" id="url" placeholder="https://...">
+<div class="row">
+<div>
+<label>Clip length (sec)</label>
+<select name="duration" id="duration">
+<option value="15">15</option>
+<option value="30" selected>30</option>
+<option value="45">45</option>
+<option value="60">60</option>
+</select>
+</div>
+<div>
+<label>Number of clips</label>
+<select name="count" id="count">
+<option value="3">3</option>
+<option value="5" selected>5</option>
+<option value="8">8</option>
+<option value="10">10</option>
+</select>
+</div>
+</div>
+<div class="row">
+<div>
+<label>Aspect ratio</label>
+<select name="aspect" id="aspect">
+<option value="9:16" selected>9:16 (Shorts/TikTok)</option>
+<option value="1:1">1:1 (Square)</option>
+<option value="4:5">4:5 (Portrait)</option>
+<option value="16:9">16:9 (Landscape)</option>
+</select>
+</div>
+<div>
+<label>Hook title (optional)</label>
+<input type="text" name="title" id="title" placeholder="Shown first 3s">
+</div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="auto" checked style="width:auto;margin:0"> Auto (AI picks settings)</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="include_context" checked style="width:auto;margin:0"> Include setup before payoff</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="dynamic" checked style="width:auto;margin:0"> Dynamic reframe</label>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="remove_silence" checked style="width:auto;margin:0"> Remove silence</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="normalize" checked style="width:auto;margin:0"> Normalize audio</label>
+<div><label>Brand color</label><input type="color" name="brand_color" value="#22d3ee" style="height:38px;padding:2px"></div>
+</div>
+<label>Transcript corrections (optional, name=fix pairs)</label>
+<input type="text" name="corrections" placeholder="e.g. jon=John, aye=AI">
+<button class="btn" id="go" type="submit">Forge clips</button>
+</form>
+<div class="progress"><div class="bar" id="bar" style="width:0%"></div></div>
+<div class="log" id="log">Idle.</div>
+<div class="clips" id="clips"></div>
+</div>
+<div class="card">
+<h2>Pipeline</h2>
+<div class="stats">
+<div class="stat"><div class="n">1</div><div class="l">Transcribe</div></div>
+<div class="stat"><div class="n">2</div><div class="l">Score</div></div>
+<div class="stat"><div class="n">3</div><div class="l">Cut+crop</div></div>
+</div>
+<div class="features">
+<div class="feat"><b>Whisper</b> word-level transcription</div>
+<div class="feat"><b>Multi-signal</b> scoring + dedup</div>
+<div class="feat"><b>Dynamic reframe</b> face tracking</div>
+<div class="feat"><b>Silence removal</b> jump cuts</div>
+<div class="feat"><b>Karaoke</b> captions, word highlight</div>
+<div class="feat"><b>Audio normalize</b> loudnorm</div>
+<div class="feat"><b>Sentence snap</b> no mid-thought cuts</div>
+<div class="feat"><b>Multi-aspect</b> 9:16 1:1 4:5 16:9</div>
+<div class="feat"><b>No watermark</b> no credits no limits</div>
+<div class="feat"><b>Zip export</b> all clips at once</div>
+</div>
+<p style="color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6">No real orders, no profit promises. Runs on CPU. Heavy videos may take a few minutes.</p>
+</div>
+</div>
+</div>
+<script>
+const drop=document.getElementById('drop'),file=document.getElementById('file');
+drop.addEventListener('click',()=>file.click());
+drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});
+drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');file.files=e.dataTransfer.files;drop.querySelector('p').textContent=file.files[0]?.name||'Drop a video here'});
+file.addEventListener('change',()=>{drop.querySelector('p').textContent=file.files[0]?.name||'Drop a video here'});
+const form=document.getElementById('form');
+form.addEventListener('submit',async e=>{
+  e.preventDefault();
+  const btn=document.getElementById('go');btn.disabled=true;
+  const fd=new FormData(form);
+  document.getElementById('log').textContent='Uploading...';
+  document.getElementById('bar').style.width='5%';
+  const r=await fetch('/api/jobs',{method:'POST',body:fd});
+  const j=await r.json();
+  if(j.error){document.getElementById('log').textContent=j.error;btn.disabled=false;return}
+  const id=j.job_id;
+  const poll=setInterval(async()=>{
+    const s=await (await fetch('/api/jobs/'+id)).json();
+    document.getElementById('bar').style.width=(s.progress*100)+'%';
+    document.getElementById('log').textContent=s.message||s.status;
+    if(s.status==='review' && !window._reviewShown){
+      window._reviewShown=true;
+      const box=document.getElementById('clips');box.innerHTML='';
+      const hdr=document.createElement('div');hdr.style.cssText='font-size:13px;color:var(--muted);margin-bottom:8px';hdr.textContent='Review candidates. Uncheck to drop.';box.appendChild(hdr);
+      (s.candidates||[]).forEach(c=>{
+        const div=document.createElement('div');div.className='clip';
+        const cb=document.createElement('input');cb.type='checkbox';cb.checked=true;cb.value=c.index;cb.style.cssText='width:auto;margin:0 10px 0 0';
+        div.appendChild(cb);
+        const meta=document.createElement('div');meta.className='meta';
+        meta.innerHTML=`<div class="t">Clip ${c.index} · ${c.start}s–${c.end}s · score ${c.score}</div><div class="s">${(c.reasons||[]).join(' · ')}</div>`;
+        div.appendChild(meta);
+        box.appendChild(div);
+      });
+      const btn=document.createElement('button');btn.className='btn';btn.textContent='Approve selected & forge';btn.style.marginTop='12px';
+      btn.onclick=async()=>{
+        const ids=[...document.querySelectorAll('#clips input[type=checkbox]:checked')].map(x=>x.value);
+        await fetch('/api/jobs/'+id+'/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approved:ids})});
+        btn.disabled=true;btn.textContent='Forging...';
+      };
+      box.appendChild(btn);
+    }
+    if(s.status==='done'){
+      clearInterval(poll);
+      const box=document.getElementById('clips');box.innerHTML='';
+      (s.done||[]).forEach(c=>{
+        const div=document.createElement('div');div.className='clip';
+        div.innerHTML=`<div class="idx">${c.index}</div><div class="meta"><div class="t">${c.title||('Clip '+c.index)} · ${c.start}s–${c.end}s</div><div class="s">score ${c.score} · ${c.hashtags||''}</div></div><a href="/api/jobs/${id}/clips/${c.index}" download>Download</a>`;
+        if(c.description){const d=document.createElement('div');d.style.cssText='font-size:11px;color:var(--muted);margin:6px 0 0 44px';d.textContent=c.description;div.appendChild(d);}
+        box.appendChild(div);
+      });
+      const z=document.createElement('div');z.style.marginTop='12px';
+      z.innerHTML=`<a class="btn" href="/api/jobs/${id}/zip" style="display:inline-block;text-align:center;text-decoration:none">Download all as ZIP</a>`;
+      box.appendChild(z);
+      btn.disabled=false;
+    } else if(s.status==='error'){
+      clearInterval(poll);document.getElementById('log').textContent='Error: '+s.message;btn.disabled=false;
+    }
+  },1500);
+});
+</script>
+</body>
+</html>"""
+
+
+routes = [
+    Route("/", index),
+    Route("/api/jobs", create_job, methods=["POST"]),
+    Route("/api/jobs/{jid}", job_status),
+    Route("/api/jobs/{jid}/review", submit_review, methods=["POST"]),
+    Route("/api/jobs/{jid}/clips/{idx}", download_clip),
+    Route("/api/jobs/{jid}/thumbs/{idx}", download_thumb),
+    Route("/api/jobs/{jid}/zip", download_zip),
+    Route("/healthz", healthz),
+    Route("/readyz", readyz),
+    Route("/version", version),
+]
+
+app = Starlette(routes=routes)
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8000))
+    uvicorn.run(app, host="0.0.0.0", port=port)
