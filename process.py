@@ -464,10 +464,7 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
     ass_path = os.path.join(out_dir, f"clip_{idx}.ass")
     final = os.path.join(out_dir, f"clip_{idx}_final.mp4")
     if captions:
-        hook_title = None
-        if title:
-            first_sentence = clip["text"].split(".")[0][:70]
-            hook_title = first_sentence if first_sentence else title
+        hook_title = title[:70] if title else None
         accent = "&H00FFFF00"
         if brand_color:
             # brand_color like #RRGGBB -> ASS &H00BBGGRR
