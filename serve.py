@@ -1,11 +1,13 @@
 """High-end web app for the automated clipping tool."""
 import os
+import sys
 import uuid
 import json
 import threading
 import shutil
 import zipfile
 import time
+import subprocess
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -15,9 +17,9 @@ from starlette.staticfiles import StaticFiles
 from starlette.requests import Request
 import uvicorn
 
-from transcribe import transcribe
-from analyze import find_clips
+from analyze import find_clips, auto_params
 from process import process_clip
+from prompt_plan import parse_prompt, describe
 
 BASE_DIR = Path(__file__).parent
 WORK_DIR = BASE_DIR / "work"
@@ -31,6 +33,7 @@ def gen_metadata(clip):
     text = clip.get("text", "")
     first = text.split(".")[0][:80] if text else "Clip"
     title = first if first else "Clip"
+    # hashtags from power words in text
     toks = set(text.lower().split())
     tags = ["#shorts", "#viral"]
     for w in ("money", "secret", "hack", "fitness", "tech", "business", "mindset"):
@@ -38,6 +41,7 @@ def gen_metadata(clip):
             tags.append("#" + w)
     tags = list(dict.fromkeys(tags))[:8]
     desc = text[:200] + ("..." if len(text) > 200 else "")
+    # A/B hook variants
     hooks = []
     hooks.append(title)
     if "?" in text:
@@ -53,19 +57,67 @@ def update_job(jid, **kw):
         JOBS[jid].update(kw)
 
 
+def run_transcribe_job(video_path, job_dir, jid):
+    """Run transcription in a child process. Model memory leaves with it."""
+    out_json = job_dir / "_transcript.json"
+    err_log = job_dir / "_transcribe.log"
+    worker = BASE_DIR / "transcribe_worker.py"
+    with open(err_log, "w", encoding="utf-8") as errf:
+        proc = subprocess.Popen(
+            [sys.executable, str(worker), video_path, str(out_json)],
+            cwd=str(BASE_DIR), stdout=subprocess.PIPE, stderr=errf, text=True,
+        )
+        for line in proc.stdout:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except Exception:
+                continue
+            if "p" in msg:
+                update_job(jid, status="transcribing",
+                           progress=0.05 + float(msg["p"]) * 0.35)
+        code = proc.wait()
+    if code != 0:
+        tail = ""
+        try:
+            tail = err_log.read_text(encoding="utf-8")[-300:]
+        except OSError:
+            pass
+        raise RuntimeError("Transcription failed. " + tail)
+    data = json.loads(out_json.read_text(encoding="utf-8"))
+    for p in (out_json, err_log):
+        try:
+            p.unlink()
+        except OSError:
+            pass
+    return data.get("segments", []), data.get("duration", 0.0), data.get("language")
+
+
+def detect_scenes_worker(video_path):
+    """Find scene cuts in a child process. OpenCV stays out of the web app."""
+    worker = BASE_DIR / "cv_worker.py"
+    r = subprocess.run([sys.executable, str(worker), "scenes", video_path],
+                       cwd=str(BASE_DIR), capture_output=True, text=True, timeout=900)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "scene worker failed")[-300:])
+    return json.loads(r.stdout or "[]")
+
+
 def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence, normalize, dynamic,
-                 auto, include_context, corrections, brand_color):
+                 auto, include_context, corrections, brand_color, captions=True, caption_size="normal",
+                 focus="", overrides=None):
     job_dir = WORK_DIR / jid
     job_dir.mkdir(exist_ok=True)
+    overrides = overrides or {}
     try:
         update_job(jid, status="transcribing", progress=0.05, message="Transcribing audio...")
-        def prog(stage, p):
-            update_job(jid, status=stage, progress=0.05 + p * 0.35)
-        segments, dur, lang = transcribe(video_path, progress=prog)
+        segments, dur, lang = run_transcribe_job(video_path, job_dir, jid)
         update_job(jid, language=lang)
+        auto_note = None
         if auto:
             try:
-                from analyze import auto_params
                 ap = auto_params(segments, dur)
                 duration = ap["duration"]
                 count = ap["count"]
@@ -73,26 +125,49 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
                 remove_silence = ap["remove_silence"]
                 normalize = ap["normalize"]
                 dynamic = ap["dynamic"]
-                update_job(jid, message=f"Auto: {duration}s clips, {count} of them, {aspect}.")
+                auto_note = f"Auto: {duration}s clips, {count} of them, {aspect}."
             except Exception:
                 pass
-        update_job(jid, status="analyzing", progress=0.45, message="Scoring highlights...")
+        # Your typed or spoken request wins over Auto and the form.
+        duration = overrides.get("duration", duration)
+        count = overrides.get("count", count)
+        aspect = overrides.get("aspect", aspect)
+        remove_silence = overrides.get("remove_silence", remove_silence)
+        normalize = overrides.get("normalize", normalize)
+        dynamic = overrides.get("dynamic", dynamic)
+        include_context = overrides.get("include_context", include_context)
+        captions = overrides.get("captions", captions)
+        caption_size = overrides.get("caption_size", caption_size)
+        focus = overrides.get("focus", focus)
+        title = overrides.get("title", title)
+        brand_color = overrides.get("brand_color", brand_color)
+        update_job(jid, plan=describe({
+            "count": count, "duration": duration, "aspect": aspect,
+            "captions": captions, "caption_size": caption_size,
+            "remove_silence": remove_silence, "normalize": normalize,
+            "dynamic": dynamic, "include_context": include_context,
+            "focus": focus, "focus_label": overrides.get("focus_label"),
+            "title": title, "brand_color": brand_color,
+        }), auto_note=auto_note)
+        update_job(jid, status="analyzing", progress=0.45,
+                   message=auto_note or "Scoring highlights...")
         try:
-            from scenes import detect_scenes
-            scenes = detect_scenes(video_path)
+            scenes = detect_scenes_worker(video_path)
         except Exception:
             scenes = None
         clips = find_clips(segments, duration=duration, count=count, scenes=scenes,
-                           context_sec=4.0 if include_context else 0.0)
+                           context_sec=4.0 if include_context else 0.0, focus=focus)
         if not clips:
             update_job(jid, status="error", progress=1.0, message="No clips found.")
             return
+        # candidate review gate: wait for user approval
         update_job(jid, status="review", progress=0.5,
                    message=f"Review {len(clips)} candidates. Approve or drop each.",
                    candidates=[{"index": c["index"], "start": c["start"], "end": c["end"],
                                "score": c["score"], "text": c["text"][:200],
                                "reasons": c.get("reasons", []),
                                "context_text": c.get("context_text", "")} for c in clips])
+        # store clips and params for processing after review
         with JOB_LOCK:
             JOBS[jid]["_clips"] = clips
             JOBS[jid]["_params"] = {
@@ -100,9 +175,11 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
                 "remove_silence": remove_silence, "normalize": normalize,
                 "dynamic": dynamic, "include_context": include_context,
                 "corrections": corrections, "brand_color": brand_color,
+                "captions": captions, "caption_size": caption_size,
             }
             JOBS[jid]["_review_event"] = threading.Event()
         JOBS[jid]["_review_event"].wait()
+        # after review, approved indices stored in job["approved"]
         with JOB_LOCK:
             approved = JOBS[jid].get("approved", [c["index"] for c in clips])
             params = JOBS[jid]["_params"]
@@ -127,7 +204,9 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
                                  normalize=params["normalize"], dynamic=params["dynamic"],
                                  include_context=params["include_context"],
                                  corrections=params["corrections"],
-                                 brand_color=params["brand_color"])
+                                 brand_color=params["brand_color"],
+                                 captions=params["captions"],
+                                 caption_size=params["caption_size"])
             thumb = str(out_dir / ("clip_%d.jpg" % c["index"]))
             if not os.path.exists(thumb):
                 thumb = None
@@ -139,31 +218,56 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
                     "hook_variants": meta["hook_variants"]}
 
         from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2) as ex:
+        # One clip at a time keeps memory low enough for 512 MB hosts.
+        with ThreadPoolExecutor(max_workers=1) as ex:
             futures = [ex.submit(worker, i, c) for i, c in enumerate(clips_to_process)]
             for i, f in enumerate(futures):
                 done[i] = f.result()
         done = [d for d in done if d]
         update_job(jid, status="done", progress=1.0, message="Done.",
                    done=done, clip_count=len(done))
+        # Free transcript and frame data now that clips exist on disk.
+        with JOB_LOCK:
+            for k in ("_clips", "_params", "_review_event", "approved", "candidates"):
+                JOBS[jid].pop(k, None)
         return
     except Exception as e:
         update_job(jid, status="error", progress=1.0, message=str(e)[:300])
+        with JOB_LOCK:
+            for k in ("_clips", "_params", "_review_event", "approved", "candidates"):
+                JOBS[jid].pop(k, None)
 
 
 async def create_job(request: Request):
     form = await request.form()
-    auto = form.get("auto", "on") == "on"
-    include_context = form.get("include_context", "on") == "on"
+    auto = form.get("auto") == "on"
+    include_context = form.get("include_context") == "on"
     duration = int(form.get("duration", 30))
     count = int(form.get("count", 5))
     title = form.get("title", "").strip() or None
     aspect = form.get("aspect", "9:16")
-    remove_silence = form.get("remove_silence", "on") == "on"
-    normalize = form.get("normalize", "on") == "on"
-    dynamic = form.get("dynamic", "on") == "on"
+    remove_silence = form.get("remove_silence") == "on"
+    normalize = form.get("normalize") == "on"
+    dynamic = form.get("dynamic") == "on"
+    captions = form.get("captions") == "on"
+    caption_size = "big" if form.get("big_captions") == "on" else "normal"
     corrections = form.get("corrections", "").strip()
     brand_color = form.get("brand_color", "").strip() or None
+    prompt = form.get("prompt", "").strip()
+    overrides = parse_prompt(prompt)
+    # The typed or spoken request wins over the form.
+    duration = overrides.get("duration", duration)
+    count = overrides.get("count", count)
+    aspect = overrides.get("aspect", aspect)
+    remove_silence = overrides.get("remove_silence", remove_silence)
+    normalize = overrides.get("normalize", normalize)
+    dynamic = overrides.get("dynamic", dynamic)
+    include_context = overrides.get("include_context", include_context)
+    captions = overrides.get("captions", captions)
+    caption_size = overrides.get("caption_size", caption_size)
+    title = overrides.get("title", title)
+    brand_color = overrides.get("brand_color", brand_color)
+    focus = overrides.get("focus", "")
     url = form.get("url", "").strip()
     upload = form.get("file")
     jid = uuid.uuid4().hex[:12]
@@ -187,10 +291,12 @@ async def create_job(request: Request):
         return JSONResponse({"error": "no input"}, status_code=400)
     with JOB_LOCK:
         JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0,
-                      "message": "Queued.", "clips": [], "done": [], "clip_count": 0}
+                      "message": "Queued.", "clips": [], "done": [], "clip_count": 0,
+                      "prompt": prompt or None, "plan": describe(overrides)}
     threading.Thread(target=run_pipeline, args=(jid, video_path, duration, count, title,
                      aspect, remove_silence, normalize, dynamic, auto, include_context,
-                     corrections, brand_color), daemon=True).start()
+                     corrections, brand_color, captions, caption_size,
+                     focus, overrides), daemon=True).start()
     return JSONResponse({"job_id": jid})
 
 
@@ -272,6 +378,15 @@ async def download_zip(request: Request):
     return FileResponse(str(zip_path), filename="clips.zip", media_type="application/zip")
 
 
+async def preview_plan(request: Request):
+    try:
+        data = await request.json()
+    except Exception:
+        data = {}
+    p = parse_prompt(str(data.get("prompt", "")))
+    return JSONResponse({"params": p, "summary": describe(p)})
+
+
 async def healthz(request: Request):
     return JSONResponse({"status": "ok"})
 
@@ -281,7 +396,7 @@ async def readyz(request: Request):
 
 
 async def version(request: Request):
-    return JSONResponse({"name": "clipper", "version": "1.0.0"})
+    return JSONResponse({"name": "clipper", "version": "1.1.0"})
 
 
 async def index(request: Request):
@@ -338,6 +453,15 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .features{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}
 .feat{font-size:12px;color:var(--muted);padding:8px 10px;background:var(--bg2);border-radius:8px;border:1px solid var(--border)}
 .feat b{color:var(--text)}
+.ask{background:var(--bg2);border:1px solid rgba(34,211,238,.25);border-radius:12px;padding:14px;margin-bottom:16px}
+.ask textarea{margin-bottom:8px;resize:vertical}
+.ask .rowbtns{display:flex;gap:8px;margin-bottom:4px}
+.ask .rowbtns .btn{width:auto;flex:0 0 auto;padding:9px 16px}
+.btn.sec{background:var(--bg2);color:var(--text);border:1px solid var(--border)}
+.btn.sec:hover{box-shadow:none;border-color:var(--accent)}
+.btn.live{background:#ef4444;color:#fff;box-shadow:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:18px;font-size:12px;color:var(--muted)}
+.chip{font-size:11px;padding:4px 10px;border-radius:999px;background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.3);color:var(--accent)}
 @media(max-width:800px){.grid{grid-template-columns:1fr}.hero h1{font-size:32px}}
 </style>
 </head>
@@ -345,16 +469,25 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <div class="wrap">
 <header>
 <div class="logo">Clip<span>Forge</span></div>
-<span class="badge">v1.0 · paper-safe</span>
+<span class="badge">v1.1 · prompt + voice</span>
 </header>
 <div class="hero">
 <h1>Turn long videos into <span class="grad">viral clips</span> automatically</h1>
-<p>Upload a video or paste a link. We transcribe, score every moment, cut the best clips, crop to vertical, and burn captions. Ready to post.</p>
+<p>Upload a video or paste a link. Type or speak what you want. We transcribe, score every moment, cut the best clips, crop to vertical, and burn captions. Ready to post.</p>
 </div>
 <div class="grid">
 <div class="card">
 <h2>Input</h2>
 <form id="form">
+<div class="ask">
+<label style="color:var(--accent)">Tell ClipForge what you want — type or speak</label>
+<textarea name="prompt" id="prompt" rows="2" placeholder="Example: Make 3 short clips for TikTok. Use the funny parts. Big captions, no silence."></textarea>
+<div class="rowbtns">
+<button type="button" class="btn" id="mic">Speak</button>
+<button type="button" class="btn sec" id="applyPrompt">Apply to settings</button>
+</div>
+<div class="chips" id="plan"></div>
+</div>
 <div class="drop" id="drop">
 <p>Drop a video here or click to browse</p>
 <input type="file" id="file" name="file" accept="video/*">
@@ -366,6 +499,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <label>Clip length (sec)</label>
 <select name="duration" id="duration">
 <option value="15">15</option>
+<option value="20">20</option>
 <option value="30" selected>30</option>
 <option value="45">45</option>
 <option value="60">60</option>
@@ -397,14 +531,19 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 </div>
 </div>
 <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
-<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="auto" checked style="width:auto;margin:0"> Auto (AI picks settings)</label>
-<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="include_context" checked style="width:auto;margin:0"> Include setup before payoff</label>
-<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="dynamic" checked style="width:auto;margin:0"> Dynamic reframe</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="auto" id="auto" checked style="width:auto;margin:0"> Auto (AI picks settings)</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="include_context" id="include_context" checked style="width:auto;margin:0"> Include setup before payoff</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="dynamic" id="dynamic" checked style="width:auto;margin:0"> Dynamic reframe</label>
 </div>
 <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
-<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="remove_silence" checked style="width:auto;margin:0"> Remove silence</label>
-<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="normalize" checked style="width:auto;margin:0"> Normalize audio</label>
-<div><label>Brand color</label><input type="color" name="brand_color" value="#22d3ee" style="height:38px;padding:2px"></div>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="remove_silence" id="remove_silence" checked style="width:auto;margin:0"> Remove silence</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="normalize" id="normalize" checked style="width:auto;margin:0"> Normalize audio</label>
+<div><label>Brand color</label><input type="color" name="brand_color" id="brand_color" value="#22d3ee" style="height:38px;padding:2px"></div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px">
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="captions" id="captions" checked style="width:auto;margin:0"> Captions</label>
+<label style="display:flex;align-items:center;gap:6px;font-size:12px;text-transform:none"><input type="checkbox" name="big_captions" id="big_captions" style="width:auto;margin:0"> Big captions</label>
+<div></div>
 </div>
 <label>Transcript corrections (optional, name=fix pairs)</label>
 <input type="text" name="corrections" placeholder="e.g. jon=John, aye=AI">
@@ -432,6 +571,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent)}
 <div class="feat"><b>Multi-aspect</b> 9:16 1:1 4:5 16:9</div>
 <div class="feat"><b>No watermark</b> no credits no limits</div>
 <div class="feat"><b>Zip export</b> all clips at once</div>
+<div class="feat"><b>Prompt + voice</b> type or speak edits</div>
+<div class="feat"><b>Auto from words</b> your request sets the plan</div>
 </div>
 <p style="color:var(--muted);font-size:12px;margin-top:16px;line-height:1.6">No real orders, no profit promises. Runs on CPU. Heavy videos may take a few minutes.</p>
 </div>
@@ -445,10 +586,54 @@ drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
 drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');file.files=e.dataTransfer.files;drop.querySelector('p').textContent=file.files[0]?.name||'Drop a video here'});
 file.addEventListener('change',()=>{drop.querySelector('p').textContent=file.files[0]?.name||'Drop a video here'});
 const form=document.getElementById('form');
+const promptEl=document.getElementById('prompt'),planBox=document.getElementById('plan'),micBtn=document.getElementById('mic');
+const ctrl=id=>document.getElementById(id);
+function showPlan(items){planBox.innerHTML='';(items||[]).forEach(t=>{const s=document.createElement('span');s.className='chip';s.textContent=t;planBox.appendChild(s);});}
+function setSelect(id,val){const el=ctrl(id);val=String(val);if(![...el.options].some(o=>o.value===val)){const o=document.createElement('option');o.value=val;o.textContent=val;el.appendChild(o);}el.value=val;}
+function applyControls(o){
+  if(o.duration)setSelect('duration',o.duration);
+  if(o.count)setSelect('count',o.count);
+  if(o.aspect)setSelect('aspect',o.aspect);
+  if('remove_silence' in o)ctrl('remove_silence').checked=!!o.remove_silence;
+  if('normalize' in o)ctrl('normalize').checked=!!o.normalize;
+  if('dynamic' in o)ctrl('dynamic').checked=!!o.dynamic;
+  if('include_context' in o)ctrl('include_context').checked=!!o.include_context;
+  if('captions' in o)ctrl('captions').checked=!!o.captions;
+  if(o.caption_size)ctrl('big_captions').checked=(o.caption_size==='big');
+  if(o.brand_color)ctrl('brand_color').value=o.brand_color;
+  if(o.title)ctrl('title').value=o.title;
+}
+async function readPrompt(){
+  const text=promptEl.value.trim();
+  if(!text){planBox.textContent='Type or speak what you want first.';return null;}
+  try{
+    const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:text})});
+    const j=await r.json();
+    applyControls(j.params||{});
+    if((j.summary||[]).length){showPlan(j.summary);}
+    else{planBox.textContent='I did not catch a setting. Try: "3 short clips for TikTok with big captions".';}
+    return j;
+  }catch(err){planBox.textContent='Could not read the request. Try again.';return null;}
+}
+document.getElementById('applyPrompt').onclick=readPrompt;
+let rec=null,listening=false;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(!SR){
+  micBtn.disabled=true;micBtn.textContent='Voice not supported here';
+  micBtn.title='Use Chrome or Edge for voice, or type your request.';
+}else{
+  rec=new SR();rec.lang='en-US';rec.interimResults=true;rec.continuous=false;
+  rec.onstart=()=>{listening=true;micBtn.textContent='Stop';micBtn.classList.add('live');planBox.textContent='Listening...';};
+  rec.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript;promptEl.value=t.trim();};
+  rec.onerror=e=>{listening=false;micBtn.textContent='Speak';micBtn.classList.remove('live');planBox.textContent=((e.error==='not-allowed'||e.error==='service-not-allowed')?'Microphone is blocked. Allow it in the browser, or type instead.':'Voice error: '+e.error+'. You can type instead.');};
+  rec.onend=()=>{listening=false;micBtn.textContent='Speak';micBtn.classList.remove('live');if(promptEl.value.trim())readPrompt();};
+  micBtn.onclick=()=>{if(listening){rec.stop();}else{try{rec.start();}catch(err){}}};;
+}
 form.addEventListener('submit',async e=>{
   e.preventDefault();
   const btn=document.getElementById('go');btn.disabled=true;
   const fd=new FormData(form);
+  window._planKey='';window._reviewShown=false;
   document.getElementById('log').textContent='Uploading...';
   document.getElementById('bar').style.width='5%';
   const r=await fetch('/api/jobs',{method:'POST',body:fd});
@@ -459,6 +644,7 @@ form.addEventListener('submit',async e=>{
     const s=await (await fetch('/api/jobs/'+id)).json();
     document.getElementById('bar').style.width=(s.progress*100)+'%';
     document.getElementById('log').textContent=s.message||s.status;
+    if(s.plan && s.plan.length){const key=s.plan.join('|');if(window._planKey!==key){window._planKey=key;showPlan(s.plan);}}
     if(s.status==='review' && !window._reviewShown){
       window._reviewShown=true;
       const box=document.getElementById('clips');box.innerHTML='';
@@ -507,6 +693,7 @@ form.addEventListener('submit',async e=>{
 routes = [
     Route("/", index),
     Route("/api/jobs", create_job, methods=["POST"]),
+    Route("/api/plan", preview_plan, methods=["POST"]),
     Route("/api/jobs/{jid}", job_status),
     Route("/api/jobs/{jid}/review", submit_review, methods=["POST"]),
     Route("/api/jobs/{jid}/clips/{idx}", download_clip),
