@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: clipforge
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python serve.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: CLIPPER_MODEL
+        value: base
+      - key: PYTHON_VERSION
+        value: "3.12"
