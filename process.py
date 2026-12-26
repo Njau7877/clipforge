@@ -548,9 +548,61 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False,
     return out_path
 
 
+SFX_URLS = {
+    "laugh": "https://bigsoundbank.com/UPLOAD/mp3/0490.mp3",
+    "applause": "https://bigsoundbank.com/UPLOAD/mp3/2363.mp3",
+    "whoosh": "https://bigsoundbank.com/UPLOAD/mp3/1795.mp3",
+    "pop": "https://bigsoundbank.com/UPLOAD/mp3/0928.mp3",
+    "ding": "https://bigsoundbank.com/UPLOAD/mp3/1631.mp3",
+    "impact": "https://bigsoundbank.com/UPLOAD/mp3/2465.mp3",
+}
+
+
+def sfx_cache_dir():
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sfx_cache")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def download_sfx(name):
+    """Download a viral sound effect (CC0) and cache it locally."""
+    name = (name or "").lower()
+    if name not in SFX_URLS:
+        return None
+    cache = sfx_cache_dir()
+    path = os.path.join(cache, name + ".mp3")
+    if os.path.exists(path) and os.path.getsize(path) > 0:
+        return path
+    try:
+        import urllib.request
+        urllib.request.urlretrieve(SFX_URLS[name], path)
+        if os.path.exists(path) and os.path.getsize(path) > 0:
+            return path
+    except Exception:
+        pass
+    return None
+
+
+def mix_sfx(src_video, sfx_path, out_path, volume=0.5, at=0.3):
+    """Mix a sound effect into the clip audio at a given time."""
+    if not sfx_path or not os.path.exists(sfx_path):
+        return src_video
+    delay_ms = int(max(0.0, at) * 1000)
+    fc = (f"[1:a]adelay={delay_ms}|{delay_ms},volume={volume}[sfx];"
+          f"[0:a][sfx]amix=inputs=2:duration=first:dropout_transition=0[a]")
+    try:
+        run_ffmpeg(["-i", src_video, "-i", sfx_path, "-filter_complex", fc,
+                    "-map", "0:v", "-map", "[a]", "-c:v", "copy",
+                    "-c:a", "aac", "-b:a", "128k", "-shortest", out_path])
+        return out_path
+    except Exception:
+        return src_video
+
+
 def finish_clip(src, out_path, ass_path=None, normalize=False, crf=None, zoom="none",
                 motion=False, transition="none", color_grade="none", title=None,
-                ow=None, oh=None, duration=None):
+                ow=None, oh=None, duration=None, sound_effect="none",
+                visual_effect="none"):
     """Last pass. Burn captions, zoom, motion graphics, color grade, transitions."""
     if ow is None or oh is None:
         try:
@@ -565,7 +617,7 @@ def finish_clip(src, out_path, ass_path=None, normalize=False, crf=None, zoom="n
             duration = 10.0
 
     visual = (zoom and zoom != "none") or motion or (transition and transition != "none") \
-        or (color_grade and color_grade != "none")
+        or (color_grade and color_grade != "none") or (visual_effect and visual_effect != "none")
     vf_parts = []
     # zoom (first)
     if zoom == "hook":
@@ -577,6 +629,14 @@ def finish_clip(src, out_path, ass_path=None, normalize=False, crf=None, zoom="n
         vf_parts.append(
             f"zoompan=z='1+0.04*sin(2*PI*on/90)':"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={ow}x{oh}:fps=30")
+    # visual effects (viral)
+    if visual_effect == "shake":
+        if ow and oh:
+            vf_parts.append(f"crop=iw-20:ih-20:10+10*sin(2*PI*t*8):10+10*sin(2*PI*t*6),scale={ow}:{oh}")
+        else:
+            vf_parts.append("crop=iw-20:ih-20:10+10*sin(2*PI*t*8):10+10*sin(2*PI*t*6)")
+    elif visual_effect == "flash":
+        vf_parts.append("fade=t=in:st=0:d=0.15:color=white")
     # color grade
     if color_grade == "vibrant":
         vf_parts.append("eq=saturation=1.25:contrast=1.1:brightness=0.02")
@@ -618,6 +678,22 @@ def finish_clip(src, out_path, ass_path=None, normalize=False, crf=None, zoom="n
         args += ["-c:a", "copy"]
     args += ["-movflags", "+faststart", out_path]
     run_ffmpeg(args)
+    # mix viral sound effect (post-pass)
+    if sound_effect and sound_effect != "none":
+        sfx_path = download_sfx(sound_effect)
+        if sfx_path:
+            tmp = out_path + ".sfx.mp4"
+            try:
+                mix_sfx(out_path, sfx_path, tmp)
+                if os.path.exists(tmp) and os.path.getsize(tmp) > 0:
+                    os.replace(tmp, out_path)
+            except Exception:
+                pass
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
     return out_path
 
 
@@ -659,7 +735,7 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
                  captions=True, caption_size="normal", fill="crop", quality="720",
                  caption_pos="bottom", zoom="none", motion=False, transition="none",
                  color_grade="none", caption_style="default", meme_style=False,
-                 broll_path=None):
+                 broll_path=None, sound_effect="none", visual_effect="none"):
     os.makedirs(out_dir, exist_ok=True)
     base = clip["start"]
     corr_map = {}
@@ -727,12 +803,14 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
         finish_clip(reframed, final, ass_path=ass_path, normalize=normalize, crf=crf,
                     zoom=zoom, motion=motion, transition=transition,
                     color_grade=color_grade, title=hook_title, ow=ow, oh=oh,
-                    duration=float(clip.get("end", 0) - clip.get("start", 0) or 10))
+                    duration=float(clip.get("end", 0) - clip.get("start", 0) or 10),
+                    sound_effect=sound_effect, visual_effect=visual_effect)
     elif normalize or zoom != "none" or motion or transition != "none" or color_grade != "none":
         finish_clip(reframed, final, ass_path=None, normalize=normalize, crf=crf,
                     zoom=zoom, motion=motion, transition=transition,
                     color_grade=color_grade, title=title, ow=ow, oh=oh,
-                    duration=float(clip.get("end", 0) - clip.get("start", 0) or 10))
+                    duration=float(clip.get("end", 0) - clip.get("start", 0) or 10),
+                    sound_effect=sound_effect, visual_effect=visual_effect)
     else:
         run_ffmpeg(["-i", reframed, "-c", "copy", "-movflags", "+faststart", final])
 
