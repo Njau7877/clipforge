@@ -9,4 +9,5 @@ while True:
     with open(p, encoding='utf-8') as f:
         s += f.read()
     i += 1
+s = s.replace('text)\\",b", p)', 'text)\\b", p)')
 exec(compile(s, 'prompt_plan.py', 'exec'), globals())
