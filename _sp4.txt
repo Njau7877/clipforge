@@ -1,79 +1,94 @@
-ICBpZiBhc3BlY3Qgbm90IGluIEFTUEVDVFM6IGFzcGVjdCA9ICI5OjE2IgogICAgcmVtb3ZlX3Np
-bGVuY2UgPSBvdmVycmlkZXMuZ2V0KCJyZW1vdmVfc2lsZW5jZSIsIHJlbW92ZV9zaWxlbmNlKTsg
-bm9ybWFsaXplID0gb3ZlcnJpZGVzLmdldCgibm9ybWFsaXplIiwgbm9ybWFsaXplKTsgZHluYW1p
-YyA9IG92ZXJyaWRlcy5nZXQoImR5bmFtaWMiLCBkeW5hbWljKQogICAgaW5jbHVkZV9jb250ZXh0
-ID0gb3ZlcnJpZGVzLmdldCgiaW5jbHVkZV9jb250ZXh0IiwgaW5jbHVkZV9jb250ZXh0KTsgY2Fw
-dGlvbnMgPSBvdmVycmlkZXMuZ2V0KCJjYXB0aW9ucyIsIGNhcHRpb25zKTsgY2FwdGlvbl9zaXpl
-ID0gb3ZlcnJpZGVzLmdldCgiY2FwdGlvbl9zaXplIiwgY2FwdGlvbl9zaXplKQogICAgdGl0bGUg
-PSBvdmVycmlkZXMuZ2V0KCJ0aXRsZSIsIHRpdGxlKQogICAgaWYgdGl0bGU6IHRpdGxlID0gc3Ry
-KHRpdGxlKVs6MTAwXQogICAgYnJhbmRfY29sb3IgPSBvdmVycmlkZXMuZ2V0KCJicmFuZF9jb2xv
-ciIsIGJyYW5kX2NvbG9yKQogICAgaWYgYnJhbmRfY29sb3IgYW5kIG5vdCAoc3RyKGJyYW5kX2Nv
-bG9yKS5zdGFydHN3aXRoKCIjIikgYW5kIGxlbihzdHIoYnJhbmRfY29sb3IpKSA9PSA3KTogYnJh
-bmRfY29sb3IgPSBOb25lCiAgICBmb2N1cyA9IG92ZXJyaWRlcy5nZXQoImZvY3VzIiwgIiIpCiAg
-ICBmaWxsID0gb3ZlcnJpZGVzLmdldCgiZmlsbCIsIGZvcm0uZ2V0KCJmaWxsIiwgImNyb3AiKSk7
-IHF1YWxpdHkgPSBvdmVycmlkZXMuZ2V0KCJxdWFsaXR5IiwgZm9ybS5nZXQoInF1YWxpdHkiLCAi
-NzIwIikpCiAgICBjYXB0aW9uX3BvcyA9IG92ZXJyaWRlcy5nZXQoImNhcHRpb25fcG9zIiwgZm9y
-bS5nZXQoImNhcHRpb25fcG9zIiwgImJvdHRvbSIpKQogICAgZmlsbCA9IGZpbGwgaWYgZmlsbCBp
-biAoImNyb3AiLCAiYmx1ciIpIGVsc2UgImNyb3AiOyBxdWFsaXR5ID0gc3RyKHF1YWxpdHkpIGlm
-IHN0cihxdWFsaXR5KSBpbiAoIjcyMCIsICIxMDgwIikgZWxzZSAiNzIwIjsgY2FwdGlvbl9wb3Mg
-PSBjYXB0aW9uX3BvcyBpZiBjYXB0aW9uX3BvcyBpbiAoImJvdHRvbSIsICJtaWRkbGUiLCAidG9w
-IikgZWxzZSAiYm90dG9tIgogICAgem9vbSA9IG92ZXJyaWRlcy5nZXQoInpvb20iLCBmb3JtLmdl
-dCgiem9vbSIsICJub25lIikpOyB6b29tID0gem9vbSBpZiB6b29tIGluICgibm9uZSIsICJob29r
-IiwgInB1bHNlIikgZWxzZSAibm9uZSIKICAgIG1vdGlvbiA9IChmb3JtLmdldCgibW90aW9uIikg
-PT0gIm9uIikgb3IgKG92ZXJyaWRlcy5nZXQoIm1vdGlvbiIpIGlzIFRydWUpCiAgICBpZiBvdmVy
-cmlkZXMuZ2V0KCJtb3Rpb24iKSBpcyBGYWxzZTogbW90aW9uID0gRmFsc2UKICAgIHRyYW5zaXRp
-b24gPSBvdmVycmlkZXMuZ2V0KCJ0cmFuc2l0aW9uIiwgZm9ybS5nZXQoInRyYW5zaXRpb24iLCAi
-bm9uZSIpKTsgdHJhbnNpdGlvbiA9IHRyYW5zaXRpb24gaWYgdHJhbnNpdGlvbiBpbiAoIm5vbmUi
-LCAiZmFkZSIpIGVsc2UgIm5vbmUiCiAgICBjb2xvcl9ncmFkZSA9IG92ZXJyaWRlcy5nZXQoImNv
-bG9yX2dyYWRlIiwgZm9ybS5nZXQoImNvbG9yX2dyYWRlIiwgIm5vbmUiKSk7IGNvbG9yX2dyYWRl
-ID0gY29sb3JfZ3JhZGUgaWYgY29sb3JfZ3JhZGUgaW4gKCJub25lIiwgInZpYnJhbnQiLCAiY2lu
-ZW1hdGljIiwgIndhcm0iKSBlbHNlICJub25lIgogICAgY2FwdGlvbl9zdHlsZSA9IG92ZXJyaWRl
-cy5nZXQoImNhcHRpb25fc3R5bGUiLCBmb3JtLmdldCgiY2FwdGlvbl9zdHlsZSIsICJkZWZhdWx0
-IikpOyBjYXB0aW9uX3N0eWxlID0gY2FwdGlvbl9zdHlsZSBpZiBjYXB0aW9uX3N0eWxlIGluICgi
-ZGVmYXVsdCIsICJtZW1lIiwgIm5lb24iLCAibWluaW1hbCIpIGVsc2UgImRlZmF1bHQiCiAgICBt
-ZW1lX3N0eWxlID0gKGZvcm0uZ2V0KCJtZW1lX3N0eWxlIikgPT0gIm9uIikgb3IgKG92ZXJyaWRl
-cy5nZXQoIm1lbWVfc3R5bGUiKSBpcyBUcnVlKQogICAgc291bmRfZWZmZWN0ID0gb3ZlcnJpZGVz
-LmdldCgic291bmRfZWZmZWN0IiwgZm9ybS5nZXQoInNvdW5kX2VmZmVjdCIsICJub25lIikpOyBz
-b3VuZF9lZmZlY3QgPSBzb3VuZF9lZmZlY3QgaWYgc291bmRfZWZmZWN0IGluICgibm9uZSIsICJs
-YXVnaCIsICJhcHBsYXVzZSIsICJ3aG9vc2giLCAicG9wIiwgImRpbmciLCAiaW1wYWN0IikgZWxz
-ZSAibm9uZSIKICAgIHZpc3VhbF9lZmZlY3QgPSBvdmVycmlkZXMuZ2V0KCJ2aXN1YWxfZWZmZWN0
-IiwgZm9ybS5nZXQoInZpc3VhbF9lZmZlY3QiLCAibm9uZSIpKTsgdmlzdWFsX2VmZmVjdCA9IHZp
-c3VhbF9lZmZlY3QgaWYgdmlzdWFsX2VmZmVjdCBpbiAoIm5vbmUiLCAic2hha2UiLCAiZmxhc2gi
-KSBlbHNlICJub25lIgogICAgYXV0b3Bvc3QgPSAoZm9ybS5nZXQoImF1dG9wb3N0IikgPT0gIm9u
-Iikgb3IgKG92ZXJyaWRlcy5nZXQoImF1dG9wb3N0IikgaXMgVHJ1ZSkKICAgIGlmIG92ZXJyaWRl
-cy5nZXQoImF1dG9wb3N0IikgaXMgRmFsc2U6IGF1dG9wb3N0ID0gRmFsc2UKICAgIHBvc3RfdGFy
-Z2V0cyA9IG92ZXJyaWRlcy5nZXQoInBvc3RfdGFyZ2V0cyIpIG9yIFsiYWxsIl0KICAgIHVybCA9
-IGZvcm0uZ2V0KCJ1cmwiLCAiIikuc3RyaXAoKTsgdXBsb2FkID0gZm9ybS5nZXQoImZpbGUiKTsg
-YnJvbGxfdXBsb2FkID0gZm9ybS5nZXQoImJyb2xsIikKICAgIGppZCA9IHV1aWQudXVpZDQoKS5o
-ZXhbOjEyXTsgam9iX2RpciA9IFdPUktfRElSIC8gamlkOyBqb2JfZGlyLm1rZGlyKGV4aXN0X29r
-PVRydWUpCiAgICB2aWRlb19wYXRoID0gTm9uZQogICAgaWYgdXBsb2FkIGFuZCBnZXRhdHRyKHVw
-bG9hZCwgImZpbGVuYW1lIiwgTm9uZSk6CiAgICAgICAgaWYgbm90IGRpc2tfaGFzX3Jvb20oKTog
-c2h1dGlsLnJtdHJlZShqb2JfZGlyLCBpZ25vcmVfZXJyb3JzPVRydWUpOyByZXR1cm4gSlNPTlJl
-c3BvbnNlKHsiZXJyb3IiOiAiVGhlIHNlcnZlciBpcyBsb3cgb24gZGlzayBzcGFjZS4gVHJ5IGFn
-YWluIGxhdGVyLiJ9LCBzdGF0dXNfY29kZT01MDcpCiAgICAgICAgdmlkZW9fcGF0aCA9IHN0cihq
-b2JfZGlyIC8gc2FmZV9uYW1lKHVwbG9hZC5maWxlbmFtZSkpOyB0b3RhbCA9IDA7IGxpbWl0ID0g
-dXBsb2FkX2xpbWl0X2J5dGVzKCk7IHRvb19iaWcgPSBGYWxzZQogICAgICAgIHdpdGggb3Blbih2
-aWRlb19wYXRoLCAid2IiKSBhcyBmOgogICAgICAgICAgICB3aGlsZSBUcnVlOgogICAgICAgICAg
-ICAgICAgY2h1bmsgPSBhd2FpdCB1cGxvYWQucmVhZCgxMDI0ICogMTAyNCkKICAgICAgICAgICAg
-ICAgIGlmIG5vdCBjaHVuazogYnJlYWsKICAgICAgICAgICAgICAgIHRvdGFsICs9IGxlbihjaHVu
-aykKICAgICAgICAgICAgICAgIGlmIHRvdGFsID4gbGltaXQ6IHRvb19iaWcgPSBUcnVlOyBicmVh
-awogICAgICAgICAgICAgICAgZi53cml0ZShjaHVuaykKICAgICAgICBpZiB0b29fYmlnOiBzaHV0
-aWwucm10cmVlKGpvYl9kaXIsIGlnbm9yZV9lcnJvcnM9VHJ1ZSk7IHJldHVybiBKU09OUmVzcG9u
-c2UoeyJlcnJvciI6IGYiVGhhdCBmaWxlIGlzIHRvbyBsYXJnZS4gVGhlIGxpbWl0IGlzIHtsaW1p
-dCAvLyAoMTAyNCAqIDEwMjQpfSBNQi4ifSwgc3RhdHVzX2NvZGU9NDEzKQogICAgICAgIGlmIHRv
-dGFsID09IDA6IHNodXRpbC5ybXRyZWUoam9iX2RpciwgaWdub3JlX2Vycm9ycz1UcnVlKTsgcmV0
-dXJuIEpTT05SZXNwb25zZSh7ImVycm9yIjogIlRoZSBmaWxlIGlzIGVtcHR5LiJ9LCBzdGF0dXNf
-Y29kZT00MDApCiAgICBlbGlmIHVybDoKICAgICAgICBpZiB1cmxsaWIucGFyc2UudXJscGFyc2Uo
-dXJsKS5zY2hlbWUgbm90IGluICgiaHR0cCIsICJodHRwcyIpOiBzaHV0aWwucm10cmVlKGpvYl9k
-aXIsIGlnbm9yZV9lcnJvcnM9VHJ1ZSk7IHJldHVybiBKU09OUmVzcG9uc2UoeyJlcnJvciI6ICJQ
-YXN0ZSBhIGZ1bGwgbGluayB0aGF0IHN0YXJ0cyB3aXRoIGh0dHA6Ly8gb3IgaHR0cHM6Ly8uIn0s
-IHN0YXR1c19jb2RlPTQwMCkKICAgICAgICB2aWRlb19wYXRoID0gc3RyKGpvYl9kaXIgLyAiaW5w
-dXQubXA0IikKICAgICAgICB0cnk6CiAgICAgICAgICAgIGRsX2NtZCA9IFsieXQtZGxwIiwgIi0t
-bm8tcGxheWxpc3QiLCAiLWYiLCAiYmVzdFtleHQ9bXA0XS9iZXN0IiwgIi1vIiwgdmlkZW9fcGF0
-aCwgdXJsXQogICAgICAgICAgICBwcm94eSA9IG9zLmVudmlyb24uZ2V0KCJDTElQUEVSX1BST1hZ
-X1VSTCIpIG9yIG9zLmVudmlyb24uZ2V0KCJIVFRQU19QUk9YWSIpIG9yIG9zLmVudmlyb24uZ2V0
-KCJIVFRQX1BST1hZIikKICAgICAgICAgICAgaWYgcHJveHk6IGRsX2NtZFsxOjFdID0gWyItLXBy
-b3h5IiwgcHJveHldCiAgICAgICAgICAgIHN1YnByb2Nlc3MucnVuKGRsX2NtZCwgY2hlY2s9VHJ1
-ZSwgY2FwdHVyZV9vdXRwdXQ9VHJ1ZSwgdGltZW91dD02MDApCiAgICAgICAgZXhjZXB0IEV4Y2Vw
-dGlvbjogc2h1dGlsLnJtdHJlZShqb2JfZGlyLCBpZ25vcmVfZXJyb3JzPVRydWUpOyByZXR1cm4g
-SlNPTlJlc3BvbnNlKHsiZXJyb3IiOiAiQ291bGQgbm90IGdldCB0aGUgdmlkZW8gZnJvbSB0
+ee(job_dir, ignore_errors=True); return JSONResponse({"error": "This file is not a playable video."}, status_code=400)
+    broll_path = None
+    if broll_upload and getattr(broll_upload, "filename", None):
+        bp = str(job_dir / ("broll_" + safe_name(broll_upload.filename))); total = 0
+        with open(bp, "wb") as f:
+            while True:
+                chunk = await broll_upload.read(1024 * 1024)
+                if not chunk: break
+                total += len(chunk); f.write(chunk)
+        if total > 0: broll_path = bp
+    with JOB_LOCK:
+        JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0, "message": "Queued.", "clips": [], "done": [], "clip_count": 0, "posting": False, "posts": [], "post_note": None, "created_at": time.time(), "prompt": prompt or None, "plan": describe(overrides)}
+    threading.Thread(target=run_pipeline, args=(jid, video_path, duration, count, title, aspect, remove_silence, normalize, dynamic, auto, include_context, corrections, brand_color, captions, caption_size, focus, overrides, fill, quality, caption_pos, autopost, post_targets, zoom, motion, transition, color_grade, caption_style, meme_style, broll_path, sound_effect, visual_effect, text_animation, word_zoom, lower_third), daemon=True).start()
+    return JSONResponse({"job_id": jid})
+
+async def job_status(request):
+    jid = request.path_params["jid"]
+    with JOB_LOCK: job = JOBS.get(jid)
+    if not job: return JSONResponse({"error": "not found"}, status_code=404)
+    internal = {"_clips", "_params", "_review_event", "approved"}
+    safe = {k: v for k, v in job.items() if k != "done" and k not in internal}
+    if "done" in job: safe["done"] = [{"index": d["index"], "start": d["start"], "end": d["end"], "score": d["score"], "thumb": d.get("thumb"), "title": d.get("title"), "description": d.get("description"), "hashtags": d.get("hashtags"), "hook_variants": d.get("hook_variants")} for d in job["done"]]
+    return JSONResponse(safe)
+
+async def submit_review(request):
+    jid = request.path_params["jid"]
+    with JOB_LOCK: job = JOBS.get(jid)
+    if not job or job.get("status") != "review": return JSONResponse({"error": "not in review"}, status_code=400)
+    try: data = await request.json()
+    except Exception: data = {}
+    approved = data.get("approved", [])
+    with JOB_LOCK: JOBS[jid]["approved"] = [int(x) for x in approved]; ev = JOBS[jid].get("_review_event")
+    if ev: ev.set()
+    return JSONResponse({"ok": True})
+
+async def download_thumb(request):
+    jid = request.path_params["jid"]; idx = request.path_params["idx"]
+    with JOB_LOCK: job = JOBS.get(jid)
+    if not job or job.get("status") != "done": return JSONResponse({"error": "not ready"}, status_code=404)
+    for d in job.get("done", []):
+        if str(d["index"]) == str(idx) and d.get("thumb") and os.path.exists(d["thumb"]): return FileResponse(d["thumb"], media_type="image/jpeg")
+    return JSONResponse({"error": "not found"}, status_code=404)
+
+async def download_clip(request):
+    jid = request.path_params["jid"]; idx = request.path_params["idx"]
+    with JOB_LOCK: job = JOBS.get(jid)
+    if not job or job.get("status") != "done": return JSONResponse({"error": "not ready"}, status_code=404)
+    for d in job.get("done", []):
+        if str(d["index"]) == str(idx) and os.path.exists(d["path"]): return FileResponse(d["path"], filename=f"clip_{idx}.mp4", media_type="video/mp4")
+    return JSONResponse({"error": "clip not found"}, status_code=404)
+
+async def download_zip(request):
+    jid = request.path_params["jid"]
+    with JOB_LOCK: job = JOBS.get(jid)
+    if not job or job.get("status") != "done": return JSONResponse({"error": "not ready"}, status_code=404)
+    job_dir = WORK_DIR / jid; zip_path = job_dir / "clips.zip"
+    try:
+        if not zip_path.exists():
+            with zipfile.ZipFile(zip_path, "w") as z:
+                for d in job.get("done", []): z.write(d["path"], arcname=f"clip_{d['index']}.mp4")
+    except OSError: return JSONResponse({"error": "Clips are no longer on disk. Make a new job."}, status_code=404)
+    return FileResponse(str(zip_path), filename="clips.zip", media_type="application/zip")
+
+async def preview_plan(request):
+    try: data = await request.json()
+    except Exception: data = {}
+    p = parse_prompt(str(data.get("prompt", "")))
+    return JSONResponse({"params": p, "summary": describe(p)})
+
+async def healthz(request): return JSONResponse({"status": "ok"})
+async def readyz(request): return JSONResponse({"status": "ready"})
+async def version(request): return JSONResponse({"name": "clipper", "version": "1.6.0"})
+async def connections(request): return JSONResponse({"platforms": social.connection_status(), "public_url": PUBLIC_URL})
+
+def request_base(request):
+    env = os.environ.get("PUBLIC_URL", "").strip()
+    return env.rstrip("/") if env else str(request.base_url).rstrip("/")
+
+async def connect_platform(request):
+    platform = request.path_params["platform"]
+    if platform not in social.PLATFORMS: return JSONResponse({"error": "unknown platform"}, status_code=404)
+    try: url = social.auth_url(platform, request_base(request))
+    except social.SocialError as e: return JSONResponse({"error": str(e)}, status_code=400)
+    return RedirectResponse(url, status_code=302)
+
+async def oauth_callback(request):
+    platform = request.path_params["platform"]; params = request.query_params
+    if params.get("error"):
+        msg = params.get("error_description") or params.get("error")
+        return HTMLResponse(f"<h3>Connection cancelled.</h3><p>{html.escape(str(msg))}</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+    code = params.get("code"); state = params.get("state")
+    if not code or not state: return HTMLResponse("<h3>Missing sign-in code.</h3><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+    try: got = social.exchange_code(platform, code, state)
+    except social.SocialError as e: return HTMLResponse(f"<h3>Could not connect.</h3><p>{html.escape(str(e))
