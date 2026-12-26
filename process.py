@@ -13,7 +13,7 @@ Upgrades over basic clippers:
 - Audio normalization (loudnorm).
 - Caption cleanup (filler removal, casing, punctuation).
 - Multiple aspect ratios (9:16, 1:1, 16:9, 4:5).
-- Auto-zoom on emphasis words.
+- Blur background fill, optional 1080p export, caption placement.
 - No watermark, no credits.
 """
 import math
@@ -42,6 +42,24 @@ OUT_SIZES = {
     "16:9": (1280, 720),
     "4:5": (720, 900),
 }
+
+OUT_SIZES_HIGH = {
+    "9:16": (1080, 1920),
+    "1:1": (1080, 1080),
+    "16:9": (1920, 1080),
+    "4:5": (1080, 1350),
+}
+
+
+def out_size(aspect, quality="720"):
+    """Return the output (width, height) for an aspect and quality."""
+    table = OUT_SIZES_HIGH if str(quality) == "1080" else OUT_SIZES
+    return table.get(aspect, table["9:16"])
+
+
+def crf_for(quality="720"):
+    """Use a sharper encode for 1080p. Keep the default CRF for 720p."""
+    return "20" if str(quality) == "1080" else ENC_CRF
 
 FILLER_WORDS = {"um", "uh", "like", "you know", "i mean", "sort of", "kind of",
                 "basically", "literally", "actually"}
@@ -141,13 +159,28 @@ def crop_rect(w, h, cx, cy, aspect):
     return cw, ch, x0, y0
 
 
-def encode_crop(src, start, end, out_path, rect, ow, oh):
+def encode_crop(src, start, end, out_path, rect, ow, oh, crf=None):
     """One ffmpeg pass: cut a range from src and crop/scale it."""
     cw, ch, x0, y0 = rect
     vf = f"crop={cw}:{ch}:{x0}:{y0},scale={ow}:{oh}:flags=bilinear"
     run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}",
                 "-i", src, "-vf", vf,
-                "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", ENC_CRF,
+                "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
+                "-c:a", "aac", "-b:a", "128k",
+                "-avoid_negative_ts", "make_zero", out_path])
+    return out_path
+
+
+def encode_blur(src, start, end, out_path, ow, oh, crf=None):
+    """Cut a range and fit the whole frame over a blurred background."""
+    vf = (f"[0:v]split=2[bg][fg];"
+          f"[bg]scale={ow}:{oh}:force_original_aspect_ratio=increase,"
+          f"crop={ow}:{oh},boxblur=20:2,setsar=1[bgb];"
+          f"[fg]scale={ow}:{oh}:force_original_aspect_ratio=decrease,setsar=1[fgs];"
+          f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2[v]")
+    run_ffmpeg(["-ss", f"{start:.3f}", "-t", f"{max(0.05, end - start):.3f}",
+                "-i", src, "-filter_complex", vf, "-map", "[v]", "-map", "0:a?",
+                "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF,
                 "-c:a", "aac", "-b:a", "128k",
                 "-avoid_negative_ts", "make_zero", out_path])
     return out_path
@@ -194,12 +227,21 @@ def plan_reframe_runs(samples, dur, w, h, aspect):
     return runs or [(0.0, dur, crop_rect(w, h, 0.5, 0.35, aspect))]
 
 
-def reframe_clip(src_video, clip_start, clip_end, aspect, dynamic, out_dir, idx):
-    """Cut the clip from the source and crop it. One encode for a static shoot."""
+def reframe_clip(src_video, clip_start, clip_end, aspect, dynamic, out_dir, idx,
+                 fill="crop", quality="720"):
+    """Cut the clip from the source and crop it. One encode for a static shoot.
+
+    fill="blur" keeps the whole frame and fills empty space with a blurred copy.
+    """
     info = probe(src_video)
     w, h = int(info["width"]), int(info["height"])
     dur = max(0.1, float(clip_end) - float(clip_start))
-    ow, oh = OUT_SIZES.get(aspect, OUT_SIZES["9:16"])
+    ow, oh = out_size(aspect, quality)
+    crf = crf_for(quality)
+    out_path = os.path.join(out_dir, f"clip_{idx}_reframed.mp4")
+    if str(fill) == "blur":
+        encode_blur(src_video, clip_start, clip_end, out_path, ow, oh, crf=crf)
+        return out_path
     samples = []
     if dynamic:
         try:
@@ -209,15 +251,14 @@ def reframe_clip(src_video, clip_start, clip_end, aspect, dynamic, out_dir, idx)
         except Exception:
             samples = []
     runs = plan_reframe_runs(samples, dur, w, h, aspect)
-    out_path = os.path.join(out_dir, f"clip_{idx}_reframed.mp4")
     if len(runs) == 1:
         t0, t1, rect = runs[0]
-        encode_crop(src_video, clip_start + t0, clip_start + t1, out_path, rect, ow, oh)
+        encode_crop(src_video, clip_start + t0, clip_start + t1, out_path, rect, ow, oh, crf=crf)
         return out_path
     segs = []
     for i, (t0, t1, rect) in enumerate(runs):
         p = os.path.join(out_dir, f"_rf_{idx}_{i}.mp4")
-        encode_crop(src_video, clip_start + t0, clip_start + t1, p, rect, ow, oh)
+        encode_crop(src_video, clip_start + t0, clip_start + t1, p, rect, ow, oh, crf=crf)
         segs.append(p)
     concat_copy(segs, out_path)
     for p in segs:
@@ -370,23 +411,38 @@ def clean_caption_text(text):
     return s
 
 
-def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False):
-    fs_main = 72 if big else 56
-    fs_title = 60 if big else 48
-    fs_emph = 78 if big else 60
+def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False,
+             caption_pos="bottom", res=(720, 1280)):
+    """Build the caption file. Sizes and margins scale with the output size."""
+    ow, oh = res
+    scale = oh / 1280.0
+    fs_main = int(round((72 if big else 56) * scale))
+    fs_title = int(round((60 if big else 48) * scale))
+    fs_emph = int(round((78 if big else 60) * scale))
+    outline = max(3, int(round(4 * scale)))
+    side = max(24, int(round(40 * scale)))
+    if caption_pos == "top":
+        cap_align, cap_margin = 8, int(round(190 * scale))
+        title_align, title_margin = 8, int(round(40 * scale))
+    elif caption_pos == "middle":
+        cap_align, cap_margin = 5, 0
+        title_align, title_margin = 8, int(round(60 * scale))
+    else:
+        cap_align, cap_margin = 2, int(round(130 * scale))
+        title_align, title_margin = 8, int(round(90 * scale))
     lines = [
         "[Script Info]",
         "Title: ClipForge",
         "ScriptType: v4.00+",
-        "PlayResX: 720",
-        "PlayResY: 1280",
+        f"PlayResX: {ow}",
+        f"PlayResY: {oh}",
         "WrapStyle: 0",
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        f"Style: Default,Arial,{fs_main},&H00FFFFFF,{accent},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,40,40,130,1",
-        f"Style: Title,Arial,{fs_title},{accent},&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,8,40,40,90,1",
-        f"Style: Emphasis,Arial,{fs_emph},&H0000FFFF,{accent},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,4,2,2,40,40,130,1",
+        f"Style: Default,Arial,{fs_main},&H00FFFFFF,{accent},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{outline},2,{cap_align},{side},{side},{cap_margin},1",
+        f"Style: Title,Arial,{fs_title},{accent},&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{outline},2,{title_align},{side},{side},{title_margin},1",
+        f"Style: Emphasis,Arial,{fs_emph},&H0000FFFF,{accent},&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,{outline},2,{cap_align},{side},{side},{cap_margin},1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -431,20 +487,20 @@ def make_ass(words, out_path, title=None, accent="&H00FFFF00", big=False):
 
     if title:
         t_end = min(3.0, cleaned[-1]["end"] if cleaned else 3.0)
-        lines.append(f"Dialogue: 1,0:00:00.00,{fmt(t_end)},Title,,0,0,0,,{title}")
+        lines.append(f"Dialogue: 1,0:00:00.00,{fmt(t_end)},Title,,0,0,0,,{{\\fad(200,300)}}{title}")
 
     with open(out_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     return out_path
 
 
-def finish_clip(src, out_path, ass_path=None, normalize=False):
+def finish_clip(src, out_path, ass_path=None, normalize=False, crf=None):
     """Last pass. Burn captions and normalize audio together in one encode."""
     args = ["-i", src]
     if ass_path:
         escaped = ass_path.replace("\\", "/").replace(":", "\\:")
         args += ["-vf", f"ass='{escaped}'",
-                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", ENC_CRF]
+                 "-c:v", "libx264", "-preset", ENC_PRESET, "-crf", crf or ENC_CRF]
     else:
         args += ["-c:v", "copy"]
     if normalize:
@@ -473,7 +529,8 @@ def make_thumbnail(video_path, out_path, t=1.0):
 def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
                  remove_silence_flag=True, normalize=True, dynamic=True,
                  include_context=False, corrections="", brand_color=None,
-                 captions=True, caption_size="normal"):
+                 captions=True, caption_size="normal", fill="crop", quality="720",
+                 caption_pos="bottom"):
     os.makedirs(out_dir, exist_ok=True)
     base = clip["start"]
     corr_map = {}
@@ -493,7 +550,9 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
 
     # 1+2. cut from the source and crop/reframe in the same pass
     reframed = reframe_clip(src_video, clip["start"], clip["end"], aspect,
-                            dynamic, out_dir, idx)
+                            dynamic, out_dir, idx, fill=fill, quality=quality)
+    ow, oh = out_size(aspect, quality)
+    crf = crf_for(quality)
 
     # 3. silence removal. Move caption times to match the new timeline.
     if remove_silence_flag:
@@ -526,10 +585,10 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
                 r, g, b = hc[0:2], hc[2:4], hc[4:6]
                 accent = "&H00" + b + g + r
         make_ass(words, ass_path, title=hook_title, accent=accent,
-                 big=(caption_size == "big"))
-        finish_clip(reframed, final, ass_path=ass_path, normalize=normalize)
+                 big=(caption_size == "big"), caption_pos=caption_pos, res=(ow, oh))
+        finish_clip(reframed, final, ass_path=ass_path, normalize=normalize, crf=crf)
     elif normalize:
-        finish_clip(reframed, final, ass_path=None, normalize=True)
+        finish_clip(reframed, final, ass_path=None, normalize=True, crf=crf)
     else:
         run_ffmpeg(["-i", reframed, "-c", "copy", "-movflags", "+faststart", final])
 
