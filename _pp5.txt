@@ -1,4 +1,7 @@
-s.append({"word": wd, "start": w["start"] - base,
+        low = wd.lower().strip(".,!?")
+        if low in corr_map:
+            wd = corr_map[low]
+        words.append({"word": wd, "start": w["start"] - base,
                       "end": w["end"] - base, "prob": w.get("prob", 1)})
 
     # 1+2. cut from the source and crop/reframe in the same pass
