@@ -14,9 +14,9 @@ Settings (environment):
   CLIPPER_DOWNLOAD_TIMEOUT      total time limit in seconds (default 900)
   CLIPPER_DOWNLOAD_SUBPROCESS   run the download in a child process (default 1)
   CLIPPER_DOWNLOAD_ATTEMPTS     downloads to run at the same time (default 2)
-  CLIPPER_DOWNLOAD_TRY_SECONDS  time limit for one download try (default 240)
+  CLIPPER_DOWNLOAD_TRY_SECONDS  time limit for one download try (default 180)
   CLIPPER_PROXY_PROBE_WORKERS   proxies to probe at the same time (default 2)
-  CLIPPER_PROXY_OEMBED_WORKERS  quick proxy checks at the same time (default 60)
+  CLIPPER_PROXY_OEMBED_WORKERS  quick proxy checks at the same time (default 20)
   CLIPPER_PROXY_LIST_URLS       extra proxy list links, comma separated
   CLIPPER_YT_MAX_HEIGHT         max video height in pixels (default 480)
 """
@@ -43,7 +43,7 @@ PROXY_SOURCES = (
     "https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt",
     "https://www.proxy-list.download/api/v1/get?type=http",
 )
-MAX_CANDIDATES = 3600
+MAX_CANDIDATES = 400  # one oembed batch: discovery is the slow step on Render
 OEMBED_BATCH = 400
 _T0 = time.time()
 
@@ -214,7 +214,7 @@ def _probe_group(url, group):
     if not group:
         return found
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(group)) as ex:
-        futs = {ex.submit(_ytdlp_run, url, None, p, 35, True): p for p in group}
+        futs = {ex.submit(_ytdlp_run, url, None, p, 25, True): p for p in group}
         for f in concurrent.futures.as_completed(futs):
             try:
                 if f.result():
@@ -234,7 +234,7 @@ def _working_proxies(url, deadline, out_path=None):
     oembed_url = "https://www.youtube.com/oembed?url=" + urllib.parse.quote(url, safe="") + "&format=json"
     # Small server: only a few yt-dlp probes at a time.
     probe_workers = max(1, _env_int("CLIPPER_PROXY_PROBE_WORKERS", 2))
-    oembed_workers = max(1, _env_int("CLIPPER_PROXY_OEMBED_WORKERS", 60))
+    oembed_workers = max(1, _env_int("CLIPPER_PROXY_OEMBED_WORKERS", 20))
     seen = set()
     batch_no = 0
     for start in range(0, min(len(proxies), MAX_CANDIDATES), OEMBED_BATCH):
@@ -260,7 +260,7 @@ def _working_proxies(url, deadline, out_path=None):
 def _download_parallel(url, out_path, deadline):
     """Run a few downloads through proxies at the same time. First finished wins."""
     attempts = max(1, _env_int("CLIPPER_DOWNLOAD_ATTEMPTS", 2))
-    try_seconds = _env_float("CLIPPER_DOWNLOAD_TRY_SECONDS", 240.0)
+    try_seconds = _env_float("CLIPPER_DOWNLOAD_TRY_SECONDS", 180.0)
     winners = collections.deque()
     gen = _working_proxies(url, deadline, out_path)
     exhausted = False
