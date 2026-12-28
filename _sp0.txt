@@ -1,1 +1,1 @@
-print("SP0_FRESH_CHECK_MARKER", flush=True)
+CONTENT
