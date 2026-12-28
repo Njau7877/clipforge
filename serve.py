@@ -1,4 +1,5 @@
 import os
+print("SERVE_LOADER_V2", flush=True)
 base = os.path.dirname(os.path.abspath(__file__))
 s = ''
 i = 0
@@ -9,4 +10,5 @@ while True:
     with open(p, encoding='utf-8') as f:
         s += f.read()
     i += 1
+print("SERVE_CHUNKS", i, flush=True)
 exec(compile(s, 'serve.py', 'exec'), globals())
