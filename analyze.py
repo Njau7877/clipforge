@@ -319,3 +319,68 @@ def find_clips(segments, duration=30, count=5, min_gap=5.0, scenes=None,
     for idx, c in enumerate(chosen, 1):
         c["index"] = idx
     return chosen
+
+
+def visual_clips(duration, clip_len=30, count=3, scenes=None):
+    """Pick clip windows from pictures when the video has no speech.
+
+    Videos with only music (car films, b-roll, trailers) have no words to
+    score. Use scene cuts when they exist, and spread the clips over the
+    whole video so they do not repeat the same shot.
+    """
+    try:
+        duration = float(duration)
+    except Exception:
+        return []
+    if duration < 3.0:
+        return []
+    try:
+        clip_len = float(clip_len)
+    except Exception:
+        clip_len = 30.0
+    clip_len = max(3.0, min(clip_len, duration))
+    try:
+        count = max(1, int(count))
+    except Exception:
+        count = 3
+    cuts = []
+    for s in (scenes or []):
+        try:
+            t = float(s)
+        except Exception:
+            continue
+        if 0.0 <= t <= duration - 1.0:
+            cuts.append(round(t, 2))
+    cuts = sorted(set(cuts))
+    # Stay away from the intro and the end card of music videos.
+    margin = min(0.10 * duration, 30.0)
+    if margin * 2 + clip_len + 3.0 > duration:
+        margin = 0.0
+    lo = margin
+    span = max(duration - clip_len - 2.0 * margin, 0.0)
+    starts = []
+    for i in range(count):
+        target = lo + ((i / max(count - 1, 1)) * span if count > 1 else span / 2.0)
+        pick = None
+        if cuts:
+            near = [c for c in cuts
+                    if lo - 1.0 <= c <= lo + span + 1.0
+                    and abs(c - target) <= clip_len * 0.6]
+            if near:
+                pick = min(near, key=lambda c: abs(c - target))
+        if pick is None:
+            pick = target
+        if starts and pick < starts[-1] + clip_len * 0.5:
+            pick = min(max(pick, starts[-1] + clip_len), lo + span)
+        starts.append(round(min(max(pick, lo), lo + span), 2))
+    clips = []
+    for s in starts:
+        e = round(min(s + clip_len, duration), 2)
+        if e - s < min(3.0, duration):
+            continue
+        clips.append({"start": s, "end": e, "score": 0.5, "text": "", "words": [],
+                      "context_text": "",
+                      "reasons": ["no speech in this video: cut from the visuals"]})
+    for idx, c in enumerate(clips, 1):
+        c["index"] = idx
+    return clips
