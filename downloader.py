@@ -3,11 +3,13 @@
 YouTube blocks requests from server IPs: "Sign in to confirm you're not a bot".
 First try the link directly. If that fails, find free public proxies from open
 lists and try them. Up to two downloads run at the same time; the first one
-that finishes wins.
+that finishes wins. The work runs in a child process, so the web server keeps
+its memory free for transcription and rendering.
 
 Settings (environment):
   CLIPPER_PROXY_URL             use your own proxy first
   CLIPPER_DOWNLOAD_TIMEOUT      total time limit in seconds (default 900)
+  CLIPPER_DOWNLOAD_SUBPROCESS   run the download in a child process (default 1)
   CLIPPER_DOWNLOAD_ATTEMPTS     downloads to run at the same time (default 2)
   CLIPPER_DOWNLOAD_TRY_SECONDS  time limit for one download try (default 240)
   CLIPPER_PROXY_PROBE_WORKERS   proxies to probe at the same time (default 2)
@@ -20,6 +22,7 @@ import concurrent.futures
 import os
 import random
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -270,8 +273,7 @@ def _download_parallel(url, out_path, deadline):
             _clean(item["tmp"])
 
 
-def download(url, out_path, max_seconds=None):
-    """Save the video at url to out_path. Return True on success."""
+def _download_direct(url, out_path, max_seconds=None):
     if max_seconds is None:
         max_seconds = _env_float("CLIPPER_DOWNLOAD_TIMEOUT", 900.0)
     deadline = time.time() + max_seconds
@@ -290,3 +292,29 @@ def download(url, out_path, max_seconds=None):
     if not ok:
         _clean(out_path)
     return ok
+
+
+def download(url, out_path, max_seconds=None):
+    """Save the video at url to out_path. Return True on success.
+
+    The work runs in a child process, so the web server keeps its memory
+    free for transcription and rendering on small hosts.
+    """
+    if max_seconds is None:
+        max_seconds = _env_float("CLIPPER_DOWNLOAD_TIMEOUT", 900.0)
+    if os.environ.get("CLIPPER_DOWNLOAD_SUBPROCESS", "1") == "0":
+        return _download_direct(url, out_path, max_seconds)
+    cmd = [sys.executable, os.path.abspath(__file__), "--worker", url, out_path, str(max_seconds)]
+    try:
+        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=max_seconds + 30)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
+if __name__ == "__main__":
+    if len(sys.argv) >= 5 and sys.argv[1] == "--worker":
+        ok = _download_direct(sys.argv[2], sys.argv[3], float(sys.argv[4]))
+        sys.exit(0 if ok else 1)
+    sys.exit(2)
