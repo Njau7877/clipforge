@@ -5,7 +5,7 @@ First try the link directly. If that fails, get free public proxies from open
 lists and try them until one works.
 
 Set CLIPPER_PROXY_URL to use your own proxy first.
-Set CLIPPER_DOWNLOAD_TIMEOUT to change the total time limit (seconds, default 600).
+Set CLIPPER_DOWNLOAD_TIMEOUT to change the total time limit (seconds, default 900).
 """
 import concurrent.futures
 import os
@@ -31,7 +31,7 @@ PROXY_SOURCES = (
     "https://www.proxy-list.download/api/v1/get?type=http",
 )
 MAX_CANDIDATES = 3600
-OEMBED_BATCH = 800
+OEMBED_BATCH = 400
 
 
 def _env_float(name, default):
@@ -128,6 +128,41 @@ def _oembed_ok(proxy, oembed_url):
         return False
 
 
+def _oembed_batch(batch, oembed, workers, want, deadline):
+    """Return proxies from batch that pass the oembed check."""
+    passing = []
+    ex = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    try:
+        futs = {ex.submit(_oembed_ok, p, oembed): p for p in batch}
+        for f in concurrent.futures.as_completed(futs):
+            try:
+                if f.result():
+                    passing.append(futs[f])
+            except Exception:
+                pass
+            if len(passing) >= want or time.time() > deadline - 30:
+                break
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    return passing
+
+
+def _probe_group(url, group):
+    """Return proxies from group that can fetch the video details with yt-dlp."""
+    found = []
+    if not group:
+        return found
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(group)) as ex:
+        futs = {ex.submit(_ytdlp, url, None, p, 35, True): p for p in group}
+        for f in concurrent.futures.as_completed(futs):
+            try:
+                if f.result():
+                    found.append(futs[f])
+            except Exception:
+                pass
+    return found
+
+
 def _working_proxies(url, deadline):
     """Yield proxy URLs that can get the video details with yt-dlp."""
     proxies = _fetch_sources()
@@ -135,46 +170,27 @@ def _working_proxies(url, deadline):
     if not proxies:
         return
     oembed_url = "https://www.youtube.com/oembed?url=" + urllib.parse.quote(url, safe="") + "&format=json"
-    probe_workers = max(1, _env_int("CLIPPER_PROXY_PROBE_WORKERS", 8))
-    checked = set()
+    # Small server: only a few yt-dlp probes at a time.
+    probe_workers = max(1, _env_int("CLIPPER_PROXY_PROBE_WORKERS", 3))
+    oembed_workers = max(1, _env_int("CLIPPER_PROXY_OEMBED_WORKERS", 60))
+    seen = set()
     for start in range(0, min(len(proxies), MAX_CANDIDATES), OEMBED_BATCH):
-        if time.time() > deadline - 25:
+        if time.time() > deadline - 30:
             return
-        batch = [p for p in proxies[start:start + OEMBED_BATCH] if p not in checked]
-        checked.update(batch)
-        passing = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=120) as ex:
-            futs = {ex.submit(_oembed_ok, p, oembed_url): p for p in batch}
-            for f in concurrent.futures.as_completed(futs):
-                try:
-                    if f.result():
-                        passing.append(futs[f])
-                except Exception:
-                    pass
-                if len(passing) >= 30 or time.time() > deadline - 25:
-                    break
-        if not passing:
-            continue
-        shutil_ok = True
-        with concurrent.futures.ThreadPoolExecutor(max_workers=probe_workers) as ex:
-            futs = {ex.submit(_ytdlp, url, None, p, 35, True): p for p in passing}
-            for f in concurrent.futures.as_completed(futs):
-                try:
-                    if f.result():
-                        yield futs[f]
-                except Exception:
-                    pass
-                if time.time() > deadline - 25:
-                    shutil_ok = False
-                    break
-        if not shutil_ok:
-            return
+        batch = [p for p in proxies[start:start + OEMBED_BATCH] if p not in seen]
+        seen.update(batch)
+        passing = _oembed_batch(batch, oembed_url, oembed_workers, max(8, probe_workers * 3), deadline)
+        for i in range(0, len(passing), probe_workers):
+            if time.time() > deadline - 30:
+                return
+            for p in _probe_group(url, passing[i:i + probe_workers]):
+                yield p
 
 
 def download(url, out_path, max_seconds=None):
     """Save the video at url to out_path. Return True on success."""
     if max_seconds is None:
-        max_seconds = _env_float("CLIPPER_DOWNLOAD_TIMEOUT", 600.0)
+        max_seconds = _env_float("CLIPPER_DOWNLOAD_TIMEOUT", 900.0)
     start = time.time()
     deadline = start + max_seconds
     env_proxy = proxy_from_env()
