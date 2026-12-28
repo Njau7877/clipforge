@@ -6,7 +6,8 @@ from starlette.routing import Route
 from starlette.responses import JSONResponse, HTMLResponse, FileResponse, RedirectResponse
 from starlette.requests import Request
 import uvicorn
-from analyze import find_clips, auto_params
+from analyze import find_clips, auto_params, visual_clips
+import downloader
 from process import process_clip, probe, ASPECTS
 from prompt_plan import parse_prompt, describe
 import social
@@ -138,6 +139,3 @@ def cleanup_old_work(max_age_hours=3.0):
                 shutil.rmtree(d, ignore_errors=True)
                 with JOB_LOCK: JOBS.pop(d.name, None)
             except OSError: pass
-    except OSError: pass
-
-def cleanup_j
