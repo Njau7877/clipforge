@@ -33,7 +33,6 @@
         JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0, "message": "Queued.", "clips": [], "done": [], "clip_count": 0, "posting": False, "posts": [], "post_note": None, "created_at": time.time(), "prompt": prompt or None, "plan": describe(overrides)}
     pipeline_args = (duration, count, title, aspect, remove_silence, normalize, dynamic, auto, include_context, corrections, brand_color, captions, caption_size, focus, overrides, fill, quality, caption_pos, autopost, post_targets, zoom, motion, transition, color_grade, caption_style, meme_style, broll_path, sound_effect, visual_effect, text_animation, word_zoom, lower_third)
     if from_url:
-        print("CREATE_JOB_RUN_URL_PIPELINE", run_url_pipeline, flush=True)
         threading.Thread(target=run_url_pipeline, args=(jid, url, job_dir, video_path, pipeline_args), daemon=True).start()
     else:
         threading.Thread(target=run_pipeline, args=(jid, video_path) + pipeline_args, daemon=True).start()
@@ -45,7 +44,7 @@ async def job_status(request):
     if not job: return JSONResponse({"error": "not found"}, status_code=404)
     internal = {"_clips", "_params", "_review_event", "approved"}
     safe = {k: v for k, v in job.items() if k != "done" and k not in internal}
-    if "done" in job: safe["done"] = [{"index": d["index"], "start": d["start"], "end": d["end"], "score": d["score"], "thumb": d.get("thumb"), "title": d.get("title"), "description": d.get("description"), "hashtags": d.get("hashtags"), "hook_variants": d.get("hook_variants")} for d in job["done"]]
+    if "done" in job: safe["done"] = [{"index": d["index"], "start": d["start"], "end": d["end"], "score": d["score"], "thumb": d.get("thumb"), "title": d.get("title"), "description": d.get("description"), "hashtags": d.get("hashtags"), "hook_variants": d.get("hook_variants")} for d in job.get("done", [])]
     return JSONResponse(safe)
 
 async def submit_review(request):
