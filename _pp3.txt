@@ -1,4 +1,4 @@
-outline_color},&H80000000,-1,0,0,0,100,100,0,0,1,{outline},{shadow},{title_align},{side},{side},{title_margin},1",
+        f"Style: Title,{font},{fs_title},{accent},{primary},{outline_color},&H80000000,-1,0,0,0,100,100,0,0,1,{outline},{shadow},{title_align},{side},{side},{title_margin},1",
         f"Style: Emphasis,{font},{fs_emph},&H0000FFFF,{accent},{outline_color},&H80000000,-1,0,0,0,100,100,0,0,1,{outline},{shadow},{cap_align},{side},{side},{cap_margin},1",
         "",
         "[Events]",
@@ -135,15 +135,15 @@ def finish_clip(src, out_path, ass_path=None, normalize=False, crf=None, zoom="n
     if zoom == "hook":
         nframes = int(max(1, duration * 30))
         vf_parts.append(
-            f"zoompan=z='if(lt(on,{int(2*30)}),1+0.0012*on,1.12)':"
+            f"fps=30,zoompan=z='if(lt(on,{int(2*30)}),1+0.0012*on,1.12)':"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={ow}x{oh}:fps=30")
     elif zoom == "pulse":
         vf_parts.append(
-            f"zoompan=z='1+0.04*sin(2*PI*on/90)':"
+            f"fps=30,zoompan=z='1+0.04*sin(2*PI*on/90)':"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={ow}x{oh}:fps=30")
     if word_zoom:
         vf_parts.append(
-            f"zoompan=z='if(lt(mod(on,45),12),1.12,1)':"
+            f"fps=30,zoompan=z='if(lt(mod(on,45),12),1.12,1)':"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={ow}x{oh}:fps=30")
     # visual effects (viral)
     if visual_effect == "shake":
@@ -152,5 +152,3 @@ def finish_clip(src, out_path, ass_path=None, normalize=False, crf=None, zoom="n
         else:
             vf_parts.append("crop=iw-20:ih-20:10+10*sin(2*PI*t*8):10+10*sin(2*PI*t*6)")
     elif visual_effect == "flash":
-        vf_parts.append("fade=t=in:st=0:d=0.15:color=white")
-    elif visual_effect == "glitch":
