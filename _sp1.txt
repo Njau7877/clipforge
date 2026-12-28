@@ -1,4 +1,6 @@
-ob_input(job_dir):
+    except OSError: pass
+
+def cleanup_job_input(job_dir):
     try:
         for p in job_dir.iterdir():
             if p.is_file() and not p.name.startswith("clip"):
@@ -59,11 +61,19 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
             segments, dur, lang = run_transcribe_job(video_path, job_dir, jid)
         finally: release_heavy()
         update_job(jid, language=lang)
-        if not segments:
-            update_job(jid, status="error", progress=1.0, message="No speech was found in this video. Try a video with talking.")
-            cleanup_job_input(job_dir); return
+        speech_words = sum(len(s.get("words") or []) for s in segments)
+        no_speech = speech_words < 6
+        if no_speech:
+            try: vid_dur = float(dur or 0) or float(probe(video_path).get("duration", 0) or 0)
+            except Exception: vid_dur = float(dur or 0)
+            if vid_dur < 3:
+                update_job(jid, status="error", progress=1.0, message="No speech was found in this video. Try a video with talking.")
+                cleanup_job_input(job_dir); return
+            dur = vid_dur
         auto_note = None
-        if auto:
+        if auto and no_speech:
+            auto_note = "No speech found. Clips come from the visuals."
+        elif auto:
             try:
                 ap = auto_params(segments, dur)
                 duration = ap["duration"]; count = ap["count"]; aspect = ap["aspect"]
@@ -79,5 +89,5 @@ def run_pipeline(jid, video_path, duration, count, title, aspect, remove_silence
         color_grade = overrides.get("color_grade", color_grade); caption_style = overrides.get("caption_style", caption_style); meme_style = overrides.get("meme_style", meme_style)
         sound_effect = overrides.get("sound_effect", sound_effect); visual_effect = overrides.get("visual_effect", visual_effect)
         text_animation = overrides.get("text_animation", text_animation); word_zoom = overrides.get("word_zoom", word_zoom); lower_third = overrides.get("lower_third", lower_third)
-        update_job(jid, plan=describe({"count": count, "duration": duration, "aspect": aspect, "captions": captions, "caption_size": caption_size, "remove_silence": remove_silence, "normalize": normalize, "dynamic": dynamic, "include_context": include_context, "fill": fill, "quality": quality, "caption_pos": caption_pos, "zoom": zoom, "motion": motion, "transition": transition, "color_grade": color_grade, "caption_style": caption_style, "meme_style": meme_style, "sound_effect": sound_effect, "visual_effect": visual_effect, "text_animation": text_animation, "word_zoom": word_zoom, "lower_third": lower_third, "autopost": autopost, "post_targets": post_targets, "focus": focus, "title": title, "brand_color": brand_color}), auto_note=auto_note)
-        update_job(jid, status="analyzing", progress=0.45, message=auto_
+        if no_speech:
+            captions = False; remove_silence = False; word_zoom = False; text_animation = "none"
