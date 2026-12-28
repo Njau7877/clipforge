@@ -384,7 +384,7 @@ def download(url, out_path, max_seconds=None, progress=None):
         pass
     cmd = [sys.executable, os.path.abspath(__file__), "--worker", url, out_path, str(max_seconds)]
     try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=None)
     except Exception:
         return False
     end = time.time() + max_seconds + 30
