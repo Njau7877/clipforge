@@ -1,7 +1,11 @@
-note or "Scoring highlights...")
+        update_job(jid, plan=describe({"count": count, "duration": duration, "aspect": aspect, "captions": captions, "caption_size": caption_size, "remove_silence": remove_silence, "normalize": normalize, "dynamic": dynamic, "include_context": include_context, "fill": fill, "quality": quality, "caption_pos": caption_pos, "zoom": zoom, "motion": motion, "transition": transition, "color_grade": color_grade, "caption_style": caption_style, "meme_style": meme_style, "sound_effect": sound_effect, "visual_effect": visual_effect, "text_animation": text_animation, "word_zoom": word_zoom, "lower_third": lower_third, "autopost": autopost, "post_targets": post_targets, "focus": focus, "title": title, "brand_color": brand_color}), auto_note=auto_note)
+        update_job(jid, status="analyzing", progress=0.45, message=auto_note or "Scoring highlights...")
         try: scenes = detect_scenes_worker(video_path)
         except Exception: scenes = None
-        clips = find_clips(segments, duration=duration, count=count, scenes=scenes, context_sec=4.0 if include_context else 0.0, focus=focus)
+        if no_speech:
+            clips = visual_clips(dur, duration, count, scenes)
+        else:
+            clips = find_clips(segments, duration=duration, count=count, scenes=scenes, context_sec=4.0 if include_context else 0.0, focus=focus)
         if not clips:
             update_job(jid, status="error", progress=1.0, message="No clips found."); cleanup_job_input(job_dir); return
         update_job(jid, status="review", progress=0.5, message=f"Review {len(clips)} candidates. Approve or drop each.", candidates=[{"index": c["index"], "start": c["start"], "end": c["end"], "score": c["score"], "text": c["text"][:200], "reasons": c.get("reasons", []), "context_text": c.get("context_text", "")} for c in clips])
@@ -44,17 +48,3 @@ note or "Scoring highlights...")
                 threading.Thread(target=run_post, args=(jid, done, targets), daemon=True).start()
         with JOB_LOCK:
             for k in ("_clips", "_params", "_review_event", "approved", "candidates"): JOBS[jid].pop(k, None)
-        cleanup_job_input(job_dir); cleanup_old_work(); return
-    except Exception as e:
-        update_job(jid, status="error", progress=1.0, message=str(e)[:300]); cleanup_job_input(job_dir)
-        with JOB_LOCK:
-            for k in ("_clips", "_params", "_review_event", "approved", "candidates"): JOBS[jid].pop(k, None)
-
-async def create_job(request):
-    cleanup_old_work(); prune_jobs()
-    if active_job_count() >= MAX_ACTIVE_JOBS: return JSONResponse({"error": "ClipForge is busy right now. Wait a few minutes and try again."}, status_code=429)
-    form = await request.form()
-    auto = form.get("auto") == "on"; include_context = form.get("include_context") == "on"
-    duration = clamp_int(form.get("duration", 30), 30, 5, 180); count = clamp_int(form.get("count", 5), 5, 1, 10)
-    title = (form.get("title", "") or "").strip()[:100] or None; aspect = form.get("aspect", "9:16")
-    remove_silence = form.get("remove_silence") == "on"; normalize = form.get
