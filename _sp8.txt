@@ -1,0 +1,30 @@
+
+
+def run_url_pipeline(jid, url, job_dir, video_path, pipeline_args):
+    update_job(jid, status="downloading", progress=0.02, message="Getting the video from the link...")
+    def dl_progress(note):
+        update_job(jid, message=("Getting the video from the link... " + note)[:300])
+    try:
+        ok = downloader.download(url, video_path, progress=dl_progress)
+        timing = downloader.timing_text(video_path)
+        if timing: update_job(jid, download_timing=timing)
+        info = {}
+        if ok:
+            try: info = probe(video_path)
+            except Exception: info = {}
+        if not ok:
+            msg = "Could not get the video from that link. Check the link and try again."
+            tail = downloader.timing_tail(video_path, 3)
+            if tail: msg += " Timing: " + tail
+            update_job(jid, status="error", progress=1.0, message=msg[:500])
+            cleanup_job_input(job_dir); return
+        if int(info.get("width", 0)) <= 0 or int(info.get("height", 0)) <= 0:
+            update_job(jid, status="error", progress=1.0, message="This file is not a playable video.")
+            cleanup_job_input(job_dir); return
+    except Exception:
+        msg = "Could not get the video from that link. Check the link and try again."
+        tail = downloader.timing_tail(video_path, 3)
+        if tail: msg += " Timing: " + tail
+        update_job(jid, status="error", progress=1.0, message=msg[:500])
+        cleanup_job_input(job_dir); return
+    run_pipeline(jid, video_path, *pipeline_args)
