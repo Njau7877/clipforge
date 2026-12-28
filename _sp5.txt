@@ -1,4 +1,36 @@
-}</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+    return FileResponse(str(zip_path), filename="clips.zip", media_type="application/zip")
+
+async def preview_plan(request):
+    try: data = await request.json()
+    except Exception: data = {}
+    p = parse_prompt(str(data.get("prompt", "")))
+    return JSONResponse({"params": p, "summary": describe(p)})
+
+async def healthz(request): return JSONResponse({"status": "ok"})
+async def readyz(request): return JSONResponse({"status": "ready"})
+async def version(request): return JSONResponse({"name": "clipper", "version": "1.6.1"})
+async def connections(request): return JSONResponse({"platforms": social.connection_status(), "public_url": PUBLIC_URL})
+
+def request_base(request):
+    env = os.environ.get("PUBLIC_URL", "").strip()
+    return env.rstrip("/") if env else str(request.base_url).rstrip("/")
+
+async def connect_platform(request):
+    platform = request.path_params["platform"]
+    if platform not in social.PLATFORMS: return JSONResponse({"error": "unknown platform"}, status_code=404)
+    try: url = social.auth_url(platform, request_base(request))
+    except social.SocialError as e: return JSONResponse({"error": str(e)}, status_code=400)
+    return RedirectResponse(url, status_code=302)
+
+async def oauth_callback(request):
+    platform = request.path_params["platform"]; params = request.query_params
+    if params.get("error"):
+        msg = params.get("error_description") or params.get("error")
+        return HTMLResponse(f"<h3>Connection cancelled.</h3><p>{html.escape(str(msg))}</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+    code = params.get("code"); state = params.get("state")
+    if not code or not state: return HTMLResponse("<h3>Missing sign-in code.</h3><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
+    try: got = social.exchange_code(platform, code, state)
+    except social.SocialError as e: return HTMLResponse(f"<h3>Could not connect.</h3><p>{html.escape(str(e))}</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
     names = ", ".join(social.LABELS.get(p, p) for p in got)
     return RedirectResponse("/?connected=" + urllib.parse.quote(names), status_code=303)
 
@@ -76,6 +108,3 @@ async def schedule_post(request):
 async def list_scheduled(request): return JSONResponse({"schedules": list_schedules()})
 async def cancel_scheduled(request):
     sid = request.path_params["sid"]; ok = cancel_schedule(sid); return JSONResponse({"ok": ok})
-async def index(request): return HTMLResponse(INDEX_HTML)
-
-INDEX_HTML = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ClipForge</title><style>body{font-family:sans-serif;background:#0a0e17;color:#e5e7eb;margin:0;padding:24px}.wrap{max-width:900px;margin:0 auto}.card{background:#151c2c;border:1px solid #1f2937;border-radius:16px;padding:24px;margin-bottom:16px}label{display:block;font-size:12px;color:#9ca3af;margin-bottom:6px;text-transform:uppercase}input,select,textarea{width:100%;background:#111827;border:1px solid #1f2937;color:#e5e7eb;padding:10px;border-radius:8px;margin-bottom:12px;font-size:14px}.btn{background:#22d3ee;color:#0a0e17;border:none;padding:12px 24px;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer;width:100%}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{font-size:11px;padding:4px 10px;border-radius:999px;background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.3);color:#22d3ee}.log{font-size:12px;color:#9ca3af;margin:8px 0}.clips .clip{background:#111827;border:1px solid #1f2937;border-radius:10px;padding:12px;margin-bottom:8px}</style></head><body><div class="wrap"><h1>ClipForge</h1><div class="card"><form id="form"><div><label>Tell ClipForge what you want</label><textarea name="prompt" id="prompt" rows="2" placeholder="3 short clips for TikTok with big captions"></textarea><button type="button" id="applyPrompt" class="btn" style="width:auto;margin-bottom:8px">Apply to settings</button><div class="chips" id="plan"></div></div><div><label>Video file</label><input type="file" name="file" accept="video/*"></div><div><label>Or URL</label><input type="url" name="url" placeholder="https://..."></div><div class="row"><div><label>Clip length</label><select name="duration"><option value="15">15</option><option va
