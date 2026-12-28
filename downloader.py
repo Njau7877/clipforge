@@ -376,7 +376,7 @@ def download(url, out_path, max_seconds=None, progress=None):
     """
     if max_seconds is None:
         max_seconds = _env_float("CLIPPER_DOWNLOAD_TIMEOUT", 900.0)
-    if os.environ.get("CLIPPER_DOWNLOAD_SUBPROCESS", "1") == "0":
+    if os.environ.get("CLIPPER_DOWNLOAD_SUBPROCESS", "0") == "0":
         return _download_direct(url, out_path, max_seconds)
     try:
         os.remove(_timing_path(out_path))
@@ -416,6 +416,15 @@ def download(url, out_path, max_seconds=None, progress=None):
 
 if __name__ == "__main__":
     if len(sys.argv) >= 5 and sys.argv[1] == "--worker":
-        ok = _download_direct(sys.argv[2], sys.argv[3], float(sys.argv[4]))
+        try:
+            ok = _download_direct(sys.argv[2], sys.argv[3], float(sys.argv[4]))
+        except Exception as e:
+            import traceback
+            try:
+                with open(sys.argv[3] + ".timing.txt", "a", encoding="utf-8") as f:
+                    f.write(f"CRASH: {e}\n{traceback.format_exc()}\n")
+            except Exception:
+                pass
+            sys.exit(1)
         sys.exit(0 if ok else 1)
     sys.exit(2)
