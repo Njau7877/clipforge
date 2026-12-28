@@ -1,4 +1,5 @@
-
+        vf_parts.append("fade=t=in:st=0:d=0.15:color=white")
+    elif visual_effect == "glitch":
         vf_parts.append("noise=alls=25:allf=t,eq=saturation=1.6:contrast=1.2")
     elif visual_effect == "rgb":
         vf_parts.append("rgbashift=rh=8:bh=-8:rv=4:bv=-4")
@@ -41,7 +42,7 @@
         vf_parts.append(f"fade=t=in:st=0:d=0.5:color=white")
     elif transition == "zoom":
         vf_parts.append(
-            f"zoompan=z='if(lt(on,15),1+0.02*on,1.3)':"
+            f"fps=30,zoompan=z='if(lt(on,15),1+0.02*on,1.3)':"
             f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={ow}x{oh}:fps=30")
 
     args = ["-i", src]
@@ -135,7 +136,3 @@ def process_clip(src_video, clip, out_dir, idx, title=None, aspect="9:16",
     words = []
     for w in clip["words"]:
         wd = w["word"]
-        low = wd.lower().strip(".,!?")
-        if low in corr_map:
-            wd = corr_map[low]
-        word
