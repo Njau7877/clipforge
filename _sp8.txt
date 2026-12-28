@@ -1,6 +1,5 @@
 
 def run_url_pipeline(jid, url, job_dir, video_path, pipeline_args):
-    print("SP8_MARKER_LIVE_V3", flush=True)
     update_job(jid, status="downloading", progress=0.02, message="Getting the video from the link...")
     collected_timing = []
     def dl_progress(note):
@@ -12,7 +11,6 @@ def run_url_pipeline(jid, url, job_dir, video_path, pipeline_args):
         timing = downloader.timing_text(video_path)
         if not timing and collected_timing:
             timing = "\n".join(collected_timing)
-        print("DEBUG timing_path=", downloader._timing_path(video_path), "exists=", __import__("os").path.exists(downloader._timing_path(video_path)), "timing=", repr(timing), "collected=", len(collected_timing), flush=True)
         if timing: update_job(jid, download_timing=timing)
         info = {}
         if ok:
@@ -30,7 +28,6 @@ def run_url_pipeline(jid, url, job_dir, video_path, pipeline_args):
             update_job(jid, status="error", progress=1.0, message="This file is not a playable video.")
             cleanup_job_input(job_dir); return
     except Exception as e:
-        print("SP8_EXCEPT", repr(e), flush=True)
         msg = "Could not get the video from that link. Check the link and try again."
         tail = downloader.timing_tail(video_path, 3)
         if not tail and collected_timing:
