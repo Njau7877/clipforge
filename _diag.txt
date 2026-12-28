@@ -1,1 +1,2 @@
-PLACEHOLDER
+import urllib.request
+_src = urllib.request.urlopen("https://raw.githubusercontent.com/Njau7877/clipforge/e46e8c7f5b0c9c8e5a3e4a5a5a5a5a5a5a5a5a5a/downloader.py", timeout=30).read().decode("utf-8")
