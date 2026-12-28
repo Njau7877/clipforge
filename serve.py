@@ -1,5 +1,5 @@
 import os, urllib.request, time, random
-print("SERVE_LOADER_V5", flush=True)
+print("SERVE_LOADER_V6", flush=True)
 base = os.path.dirname(os.path.abspath(__file__))
 chunks = []
 i = 0
@@ -27,10 +27,5 @@ while True:
 s = "".join(chunks)
 print("SERVE_CHUNKS", len(chunks), flush=True)
 exec(compile(s, "serve.py", "exec"), globals())
-# debug: which run_url_pipeline is loaded?
-try:
-    import inspect
-    src = inspect.getsource(run_url_pipeline)
-    print("RUN_URL_PIPELINE_HEAD", repr(src[:80]), flush=True)
-except Exception as e:
-    print("RUN_URL_PIPELINE_INSPECT_ERR", repr(e), flush=True)
+print("AFTER_EXEC_OK", flush=True)
+print("RUP", run_url_pipeline, flush=True)
