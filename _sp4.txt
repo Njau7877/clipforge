@@ -25,7 +25,7 @@
         bp = str(job_dir / ("broll_" + safe_name(broll_upload.filename))); total = 0
         with open(bp, "wb") as f:
             while True:
-                chunk = await broll_upload.read(1024 * 1024)
+                chunk = await upload.read(1024 * 1024)
                 if not chunk: break
                 total += len(chunk); f.write(chunk)
         if total > 0: broll_path = bp
@@ -33,6 +33,7 @@
         JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0, "message": "Queued.", "clips": [], "done": [], "clip_count": 0, "posting": False, "posts": [], "post_note": None, "created_at": time.time(), "prompt": prompt or None, "plan": describe(overrides)}
     pipeline_args = (duration, count, title, aspect, remove_silence, normalize, dynamic, auto, include_context, corrections, brand_color, captions, caption_size, focus, overrides, fill, quality, caption_pos, autopost, post_targets, zoom, motion, transition, color_grade, caption_style, meme_style, broll_path, sound_effect, visual_effect, text_animation, word_zoom, lower_third)
     if from_url:
+        print("CREATE_JOB_RUN_URL_PIPELINE", run_url_pipeline, flush=True)
         threading.Thread(target=run_url_pipeline, args=(jid, url, job_dir, video_path, pipeline_args), daemon=True).start()
     else:
         threading.Thread(target=run_pipeline, args=(jid, video_path) + pipeline_args, daemon=True).start()
@@ -72,11 +73,11 @@ async def download_clip(request):
     if not job or job.get("status") != "done": return JSONResponse({"error": "not ready"}, status_code=404)
     for d in job.get("done", []):
         if str(d["index"]) == str(idx) and os.path.exists(d["path"]): return FileResponse(d["path"], filename=f"clip_{idx}.mp4", media_type="video/mp4")
-    return JSONResponse({"error": "clip not found"}, status_code=404)
+    return JSONResponse({"error": "not found"}, status_code=404)
 
 async def download_zip(request):
     jid = request.path_params["jid"]
-    with JOB_LOCK: job = JOBS.get(jid)
+    job = JOBS.get(jid)
     if not job or job.get("status") != "done": return JSONResponse({"error": "not ready"}, status_code=404)
     job_dir = WORK_DIR / jid; zip_path = job_dir / "clips.zip"
     try:
