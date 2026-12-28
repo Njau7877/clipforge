@@ -1,4 +1,23 @@
-except OSError: pass
+document.getElementById('applyPrompt').onclick=async()=>{const text=promptEl.value.trim();if(!text)return;const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:text})});const j=await r.json();if(j.summary)planBox.innerHTML=j.summary.map(t=>'<span class="chip">'+t+'</span>').join('');};
+form.addEventListener('submit',async e=>{e.preventDefault();const btn=form.querySelector('button[type=submit]');btn.disabled=true;const fd=new FormData(form);document.getElementById('log').textContent='Uploading...';const r=await fetch('/api/jobs',{method:'POST',body:fd});const j=await r.json();if(j.error){document.getElementById('log').textContent=j.error;btn.disabled=false;return;}const id=j.job_id;let rendered=false;const poll=setInterval(async()=>{const s=await (await fetch('/api/jobs/'+id)).json();document.getElementById('bar').style.width=(s.progress*100)+'%';document.getElementById('log').textContent=s.message||s.status;if(s.status==='done'){if(!rendered){rendered=true;const box=document.getElementById('clips');box.innerHTML='';(s.done||[]).forEach(c=>{const d=document.createElement('div');d.className='clip';d.innerHTML='<b>Clip '+c.index+'</b> '+c.start+'s-'+c.end+'s <a href="/api/jobs/'+id+'/clips/'+c.index+'">Download</a>';box.appendChild(d);});}clearInterval(poll);btn.disabled=false;}else if(s.status==='error'){clearInterval(poll);document.getElementById('log').textContent='Error: '+s.message;btn.disabled=false;}},1500);});
+</script></body></html>"""
+
+start_cleaner()
+
+SCHEDULE_FILE = BASE_DIR / "data" / "schedules.json"
+SCHEDULES = {}; SCHED_LOCK = threading.Lock(); SCHEDULER_STARTED = False
+def _load_schedules():
+    global SCHEDULES
+    try:
+        SCHEDULE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        data = json.loads(SCHEDULE_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict): SCHEDULES = data
+    except Exception: SCHEDULES = {}
+def _save_schedules():
+    try:
+        SCHEDULE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SCHEDULE_FILE.with_suffix(".tmp"); tmp.write_text(json.dumps(SCHEDULES, indent=1), encoding="utf-8"); os.replace(tmp, SCHEDULE_FILE)
+    except OSError: pass
 def add_schedule(jid, idx, platforms, run_at):
     sid = uuid.uuid4().hex[:10]
     with SCHED_LOCK:
