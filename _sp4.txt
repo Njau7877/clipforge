@@ -1,4 +1,25 @@
-ee(job_dir, ignore_errors=True); return JSONResponse({"error": "This file is not a playable video."}, status_code=400)
+        if not disk_has_room(): shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "The server is low on disk space. Try again later."}, status_code=507)
+        video_path = str(job_dir / safe_name(upload.filename)); total = 0; limit = upload_limit_bytes(); too_big = False
+        with open(video_path, "wb") as f:
+            while True:
+                chunk = await upload.read(1024 * 1024)
+                if not chunk: break
+                total += len(chunk)
+                if total > limit: too_big = True; break
+                f.write(chunk)
+        if too_big: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": f"That file is too large. The limit is {limit // (1024 * 1024)} MB."}, status_code=413)
+        if total == 0: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "The file is empty."}, status_code=400)
+    elif url:
+        if urllib.parse.urlparse(url).scheme not in ("http", "https"): shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "Paste a full link that starts with http:// or https://."}, status_code=400)
+        if not disk_has_room(): shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "The server is low on disk space. Try again later."}, status_code=507)
+        video_path = str(job_dir / "input.mp4"); from_url = True
+    else:
+        shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "no input"}, status_code=400)
+    if not from_url:
+        try:
+            info = probe(video_path); ok_video = int(info.get("width", 0)) > 0 and int(info.get("height", 0)) > 0
+        except Exception: ok_video = False
+        if not ok_video: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "This file is not a playable video."}, status_code=400)
     broll_path = None
     if broll_upload and getattr(broll_upload, "filename", None):
         bp = str(job_dir / ("broll_" + safe_name(broll_upload.filename))); total = 0
@@ -10,7 +31,11 @@ ee(job_dir, ignore_errors=True); return JSONResponse({"error": "This file is not
         if total > 0: broll_path = bp
     with JOB_LOCK:
         JOBS[jid] = {"id": jid, "status": "queued", "progress": 0.0, "message": "Queued.", "clips": [], "done": [], "clip_count": 0, "posting": False, "posts": [], "post_note": None, "created_at": time.time(), "prompt": prompt or None, "plan": describe(overrides)}
-    threading.Thread(target=run_pipeline, args=(jid, video_path, duration, count, title, aspect, remove_silence, normalize, dynamic, auto, include_context, corrections, brand_color, captions, caption_size, focus, overrides, fill, quality, caption_pos, autopost, post_targets, zoom, motion, transition, color_grade, caption_style, meme_style, broll_path, sound_effect, visual_effect, text_animation, word_zoom, lower_third), daemon=True).start()
+    pipeline_args = (duration, count, title, aspect, remove_silence, normalize, dynamic, auto, include_context, corrections, brand_color, captions, caption_size, focus, overrides, fill, quality, caption_pos, autopost, post_targets, zoom, motion, transition, color_grade, caption_style, meme_style, broll_path, sound_effect, visual_effect, text_animation, word_zoom, lower_third)
+    if from_url:
+        threading.Thread(target=run_url_pipeline, args=(jid, url, job_dir, video_path, pipeline_args), daemon=True).start()
+    else:
+        threading.Thread(target=run_pipeline, args=(jid, video_path) + pipeline_args, daemon=True).start()
     return JSONResponse({"job_id": jid})
 
 async def job_status(request):
@@ -59,36 +84,3 @@ async def download_zip(request):
             with zipfile.ZipFile(zip_path, "w") as z:
                 for d in job.get("done", []): z.write(d["path"], arcname=f"clip_{d['index']}.mp4")
     except OSError: return JSONResponse({"error": "Clips are no longer on disk. Make a new job."}, status_code=404)
-    return FileResponse(str(zip_path), filename="clips.zip", media_type="application/zip")
-
-async def preview_plan(request):
-    try: data = await request.json()
-    except Exception: data = {}
-    p = parse_prompt(str(data.get("prompt", "")))
-    return JSONResponse({"params": p, "summary": describe(p)})
-
-async def healthz(request): return JSONResponse({"status": "ok"})
-async def readyz(request): return JSONResponse({"status": "ready"})
-async def version(request): return JSONResponse({"name": "clipper", "version": "1.6.0"})
-async def connections(request): return JSONResponse({"platforms": social.connection_status(), "public_url": PUBLIC_URL})
-
-def request_base(request):
-    env = os.environ.get("PUBLIC_URL", "").strip()
-    return env.rstrip("/") if env else str(request.base_url).rstrip("/")
-
-async def connect_platform(request):
-    platform = request.path_params["platform"]
-    if platform not in social.PLATFORMS: return JSONResponse({"error": "unknown platform"}, status_code=404)
-    try: url = social.auth_url(platform, request_base(request))
-    except social.SocialError as e: return JSONResponse({"error": str(e)}, status_code=400)
-    return RedirectResponse(url, status_code=302)
-
-async def oauth_callback(request):
-    platform = request.path_params["platform"]; params = request.query_params
-    if params.get("error"):
-        msg = params.get("error_description") or params.get("error")
-        return HTMLResponse(f"<h3>Connection cancelled.</h3><p>{html.escape(str(msg))}</p><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
-    code = params.get("code"); state = params.get("state")
-    if not code or not state: return HTMLResponse("<h3>Missing sign-in code.</h3><p><a href='/'>Back to ClipForge</a></p>", status_code=400)
-    try: got = social.exchange_code(platform, code, state)
-    except social.SocialError as e: return HTMLResponse(f"<h3>Could not connect.</h3><p>{html.escape(str(e))
