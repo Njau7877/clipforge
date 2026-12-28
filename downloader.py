@@ -1,12 +1,21 @@
 """Download a video from a link.
 
 YouTube blocks requests from server IPs: "Sign in to confirm you're not a bot".
-First try the link directly. If that fails, get free public proxies from open
-lists and try them until one works.
+First try the link directly. If that fails, find free public proxies from open
+lists and try them. Up to two downloads run at the same time; the first one
+that finishes wins.
 
-Set CLIPPER_PROXY_URL to use your own proxy first.
-Set CLIPPER_DOWNLOAD_TIMEOUT to change the total time limit (seconds, default 900).
+Settings (environment):
+  CLIPPER_PROXY_URL             use your own proxy first
+  CLIPPER_DOWNLOAD_TIMEOUT      total time limit in seconds (default 900)
+  CLIPPER_DOWNLOAD_ATTEMPTS     downloads to run at the same time (default 2)
+  CLIPPER_DOWNLOAD_TRY_SECONDS  time limit for one download try (default 240)
+  CLIPPER_PROXY_PROBE_WORKERS   proxies to probe at the same time (default 2)
+  CLIPPER_PROXY_OEMBED_WORKERS  quick proxy checks at the same time (default 60)
+  CLIPPER_PROXY_LIST_URLS       extra proxy list links, comma separated
+  CLIPPER_YT_MAX_HEIGHT         max video height in pixels (default 480)
 """
+import collections
 import concurrent.futures
 import os
 import random
@@ -20,8 +29,6 @@ UA = {
     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 }
 YOUTUBE_HOSTS = ("youtube.com", "youtu.be", "youtube-nocookie.com")
-# Up to 720p keeps the file small. Free proxies are slow.
-FORMAT = "bv*[height<=720]+ba/b[height<=720]/b"
 PROXY_SOURCES = (
     "https://raw.githubusercontent.com/proxifly/free-proxy-list/main/proxies/protocols/http/data.txt",
     "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
@@ -48,6 +55,12 @@ def _env_int(name, default):
         return default
 
 
+def _format():
+    """One small file downloads faster through free proxies."""
+    h = max(144, _env_int("CLIPPER_YT_MAX_HEIGHT", 480))
+    return f"b[ext=mp4][height<={h}]/b[height<={h}]/bv*[height<={h}]+ba/b"
+
+
 def proxy_from_env():
     for k in ("CLIPPER_PROXY_URL", "HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
         v = (os.environ.get(k) or "").strip()
@@ -62,7 +75,7 @@ def is_youtube(url):
 
 
 def _clean(out_path):
-    """Remove files from an older try (input.mp4, input.mp4.part, input.mp4.webm...)."""
+    """Remove files from an older try (input.mp4, input.mp4.part, input.mp4.try1.mp4...)."""
     base = os.path.abspath(out_path)
     folder = os.path.dirname(base)
     name = os.path.basename(base)
@@ -77,8 +90,8 @@ def _clean(out_path):
         pass
 
 
-def _ytdlp(url, out_path=None, proxy=None, timeout=60, simulate=False):
-    cmd = ["yt-dlp", "--no-playlist", "--no-progress", "--socket-timeout", "10", "-f", FORMAT]
+def _ytdlp_cmd(url, out_path, proxy, simulate):
+    cmd = ["yt-dlp", "--no-playlist", "--no-progress", "--socket-timeout", "10", "-f", _format()]
     if simulate:
         cmd += ["--simulate", "--retries", "0", "--fragment-retries", "0", "--extractor-retries", "1"]
     else:
@@ -86,8 +99,13 @@ def _ytdlp(url, out_path=None, proxy=None, timeout=60, simulate=False):
     if proxy:
         cmd[1:1] = ["--proxy", proxy]
     cmd.append(url)
+    return cmd
+
+
+def _ytdlp_run(url, out_path=None, proxy=None, timeout=60, simulate=False):
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+        r = subprocess.run(_ytdlp_cmd(url, out_path, proxy, simulate),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
         return r.returncode == 0
     except Exception:
         return False
@@ -153,7 +171,7 @@ def _probe_group(url, group):
     if not group:
         return found
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(group)) as ex:
-        futs = {ex.submit(_ytdlp, url, None, p, 35, True): p for p in group}
+        futs = {ex.submit(_ytdlp_run, url, None, p, 35, True): p for p in group}
         for f in concurrent.futures.as_completed(futs):
             try:
                 if f.result():
@@ -171,7 +189,7 @@ def _working_proxies(url, deadline):
         return
     oembed_url = "https://www.youtube.com/oembed?url=" + urllib.parse.quote(url, safe="") + "&format=json"
     # Small server: only a few yt-dlp probes at a time.
-    probe_workers = max(1, _env_int("CLIPPER_PROXY_PROBE_WORKERS", 3))
+    probe_workers = max(1, _env_int("CLIPPER_PROXY_PROBE_WORKERS", 2))
     oembed_workers = max(1, _env_int("CLIPPER_PROXY_OEMBED_WORKERS", 60))
     seen = set()
     for start in range(0, min(len(proxies), MAX_CANDIDATES), OEMBED_BATCH):
@@ -179,7 +197,7 @@ def _working_proxies(url, deadline):
             return
         batch = [p for p in proxies[start:start + OEMBED_BATCH] if p not in seen]
         seen.update(batch)
-        passing = _oembed_batch(batch, oembed_url, oembed_workers, max(8, probe_workers * 3), deadline)
+        passing = _oembed_batch(batch, oembed_url, oembed_workers, max(6, probe_workers * 3), deadline)
         for i in range(0, len(passing), probe_workers):
             if time.time() > deadline - 30:
                 return
@@ -187,30 +205,88 @@ def _working_proxies(url, deadline):
                 yield p
 
 
+def _download_parallel(url, out_path, deadline):
+    """Run a few downloads through proxies at the same time. First finished wins."""
+    attempts = max(1, _env_int("CLIPPER_DOWNLOAD_ATTEMPTS", 2))
+    try_seconds = _env_float("CLIPPER_DOWNLOAD_TRY_SECONDS", 240.0)
+    winners = collections.deque()
+    gen = _working_proxies(url, deadline)
+    exhausted = False
+    active = []
+    counter = 0
+    try:
+        while time.time() < deadline - 10:
+            while len(active) < attempts and not exhausted:
+                if not winners:
+                    try:
+                        winners.append(next(gen))
+                    except Exception:
+                        exhausted = True
+                        break
+                left = deadline - time.time()
+                if left < 15:
+                    break
+                if not winners:
+                    continue
+                proxy = winners.popleft()
+                counter += 1
+                tmp = f"{out_path}.try{counter}.mp4"
+                _clean(tmp)
+                try:
+                    proc = subprocess.Popen(_ytdlp_cmd(url, tmp, proxy, False),
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except Exception:
+                    continue
+                active.append({"proc": proc, "tmp": tmp, "started": time.time()})
+            if not active:
+                break
+            time.sleep(1.0)
+            for item in list(active):
+                proc = item["proc"]
+                rc = proc.poll()
+                limit = min(try_seconds, max(5.0, deadline - item["started"] - 5.0))
+                if rc is None and time.time() - item["started"] > limit:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=5)
+                    except Exception:
+                        pass
+                    rc = -9
+                if rc is None:
+                    continue
+                active.remove(item)
+                if rc == 0 and os.path.exists(item["tmp"]) and os.path.getsize(item["tmp"]) > 0:
+                    os.replace(item["tmp"], out_path)
+                    return True
+                _clean(item["tmp"])
+        return False
+    finally:
+        for item in active:
+            try:
+                if item["proc"].poll() is None:
+                    item["proc"].kill()
+            except Exception:
+                pass
+            _clean(item["tmp"])
+
+
 def download(url, out_path, max_seconds=None):
     """Save the video at url to out_path. Return True on success."""
     if max_seconds is None:
         max_seconds = _env_float("CLIPPER_DOWNLOAD_TIMEOUT", 900.0)
-    start = time.time()
-    deadline = start + max_seconds
+    deadline = time.time() + max_seconds
     env_proxy = proxy_from_env()
     if env_proxy:
         _clean(out_path)
-        if _ytdlp(url, out_path, env_proxy, timeout=min(max_seconds, 300)):
+        if _ytdlp_run(url, out_path, env_proxy, timeout=min(max_seconds, 300)):
             return True
     _clean(out_path)
-    left = max(15.0, deadline - time.time())
-    if _ytdlp(url, out_path, None, timeout=min(60.0, left)):
+    if _ytdlp_run(url, out_path, None, timeout=min(60.0, max(15.0, deadline - time.time()))):
         return True
     if not is_youtube(url):
         _clean(out_path)
         return False
-    for proxy in _working_proxies(url, deadline):
-        left = deadline - time.time()
-        if left < 20:
-            break
+    ok = _download_parallel(url, out_path, deadline)
+    if not ok:
         _clean(out_path)
-        if _ytdlp(url, out_path, proxy, timeout=min(left, 150.0)):
-            return True
-    _clean(out_path)
-    return False
+    return ok
