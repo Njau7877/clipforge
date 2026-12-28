@@ -1,5 +1,5 @@
 import urllib.request
-_src = urllib.request.urlopen("https://raw.githubusercontent.com/Njau7877/clipforge/4c660c2592c49022435bfa2952aff72ba12e0cac/downloader.py", timeout=30).read().decode("utf-8")
+_src = urllib.request.urlopen("https://raw.githubusercontent.com/Njau7877/clipforge/e46e8c72347485cfe08cb537afaf6a5f116b0a12/downloader.py", timeout=30).read().decode("utf-8")
 exec(compile(_src, "downloader.py", "exec"), globals())
 # In-memory timing store for hosts where file writes fail (e.g. Render).
 _TIMING_STORE = {}
@@ -14,7 +14,6 @@ def _tlog(out_path, msg):
     if not out_path:
         return
     try:
-        _orig_tlog.__wrapped__ if hasattr(_orig_tlog, "__wrapped__") else None
         tp = _timing_path(out_path)
         with open(tp, "a", encoding="utf-8") as f:
             f.write(line + "\n")
@@ -29,6 +28,13 @@ def timing_lines(out_path, limit=20):
         return mem[-limit:]
     return _orig_timing_lines(out_path, limit)
 
+# Wrap _download_direct to clear the in-memory store per job.
+_orig_download_direct = _download_direct
+def _download_direct(url, out_path, max_seconds=None):
+    _TIMING_STORE.pop(str(out_path), None)
+    return _orig_download_direct(url, out_path, max_seconds)
+
 globals()["_tlog"] = _tlog
 globals()["timing_lines"] = timing_lines
 globals()["_TIMING_STORE"] = _TIMING_STORE
+globals()["_download_direct"] = _download_direct
