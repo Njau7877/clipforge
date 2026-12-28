@@ -7,6 +7,7 @@ def run_url_pipeline(jid, url, job_dir, video_path, pipeline_args):
     try:
         ok = downloader.download(url, video_path, progress=dl_progress)
         timing = downloader.timing_text(video_path)
+        print("DEBUG timing_path=", downloader._timing_path(video_path), "exists=", __import__("os").path.exists(downloader._timing_path(video_path)), "timing=", repr(timing), flush=True)
         if timing: update_job(jid, download_timing=timing)
         info = {}
         if ok:
