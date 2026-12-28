@@ -30,7 +30,7 @@ except Exception:
 
 MODEL_NAME = os.environ.get("CLIPPER_MODEL", "tiny")
 SAMPLE_RATE = 16000
-CHUNK_SEC = 300  # 5-minute chunks keep the audio buffer small
+CHUNK_SEC = max(15, int(os.environ.get("CLIPPER_CHUNK_SEC", "30") or 30))  # short chunks keep memory low
 _MODEL = None
 _MODEL_LOCK = threading.Lock()
 
