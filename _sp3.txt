@@ -1,4 +1,36 @@
-("normalize") == "on"; dynamic = form.get("dynamic") == "on"
+        cleanup_job_input(job_dir); cleanup_old_work(); return
+    except Exception as e:
+        update_job(jid, status="error", progress=1.0, message=str(e)[:300]); cleanup_job_input(job_dir)
+        with JOB_LOCK:
+            for k in ("_clips", "_params", "_review_event", "approved", "candidates"): JOBS[jid].pop(k, None)
+
+def run_url_pipeline(jid, url, job_dir, video_path, pipeline_args):
+    update_job(jid, status="downloading", progress=0.02, message="Getting the video from the link...")
+    try:
+        ok = downloader.download(url, video_path)
+        info = {}
+        if ok:
+            try: info = probe(video_path)
+            except Exception: info = {}
+        if not ok:
+            update_job(jid, status="error", progress=1.0, message="Could not get the video from that link. Check the link and try again.")
+            cleanup_job_input(job_dir); return
+        if int(info.get("width", 0)) <= 0 or int(info.get("height", 0)) <= 0:
+            update_job(jid, status="error", progress=1.0, message="This file is not a playable video.")
+            cleanup_job_input(job_dir); return
+    except Exception:
+        update_job(jid, status="error", progress=1.0, message="Could not get the video from that link. Check the link and try again.")
+        cleanup_job_input(job_dir); return
+    run_pipeline(jid, video_path, *pipeline_args)
+
+async def create_job(request):
+    cleanup_old_work(); prune_jobs()
+    if active_job_count() >= MAX_ACTIVE_JOBS: return JSONResponse({"error": "ClipForge is busy right now. Wait a few minutes and try again."}, status_code=429)
+    form = await request.form()
+    auto = form.get("auto") == "on"; include_context = form.get("include_context") == "on"
+    duration = clamp_int(form.get("duration", 30), 30, 5, 180); count = clamp_int(form.get("count", 5), 5, 1, 10)
+    title = (form.get("title", "") or "").strip()[:100] or None; aspect = form.get("aspect", "9:16")
+    remove_silence = form.get("remove_silence") == "on"; normalize = form.get("normalize") == "on"; dynamic = form.get("dynamic") == "on"
     captions = form.get("captions") == "on"; caption_size = "big" if form.get("big_captions") == "on" else "normal"
     corrections = form.get("corrections", "").strip(); brand_color = form.get("brand_color", "").strip() or None
     prompt = form.get("prompt", "").strip(); overrides = parse_prompt(prompt)
@@ -34,31 +66,5 @@
     post_targets = overrides.get("post_targets") or ["all"]
     url = form.get("url", "").strip(); upload = form.get("file"); broll_upload = form.get("broll")
     jid = uuid.uuid4().hex[:12]; job_dir = WORK_DIR / jid; job_dir.mkdir(exist_ok=True)
-    video_path = None
+    video_path = None; from_url = False
     if upload and getattr(upload, "filename", None):
-        if not disk_has_room(): shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "The server is low on disk space. Try again later."}, status_code=507)
-        video_path = str(job_dir / safe_name(upload.filename)); total = 0; limit = upload_limit_bytes(); too_big = False
-        with open(video_path, "wb") as f:
-            while True:
-                chunk = await upload.read(1024 * 1024)
-                if not chunk: break
-                total += len(chunk)
-                if total > limit: too_big = True; break
-                f.write(chunk)
-        if too_big: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": f"That file is too large. The limit is {limit // (1024 * 1024)} MB."}, status_code=413)
-        if total == 0: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "The file is empty."}, status_code=400)
-    elif url:
-        if urllib.parse.urlparse(url).scheme not in ("http", "https"): shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "Paste a full link that starts with http:// or https://."}, status_code=400)
-        video_path = str(job_dir / "input.mp4")
-        try:
-            dl_cmd = ["yt-dlp", "--no-playlist", "-f", "best[ext=mp4]/best", "-o", video_path, url]
-            proxy = os.environ.get("CLIPPER_PROXY_URL") or os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY")
-            if proxy: dl_cmd[1:1] = ["--proxy", proxy]
-            subprocess.run(dl_cmd, check=True, capture_output=True, timeout=600)
-        except Exception: shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "Could not get the video from that link. Check the link and try again."}, status_code=400)
-    else:
-        shutil.rmtree(job_dir, ignore_errors=True); return JSONResponse({"error": "no input"}, status_code=400)
-    try:
-        info = probe(video_path); ok_video = int(info.get("width", 0)) > 0 and int(info.get("height", 0)) > 0
-    except Exception: ok_video = False
-    if not ok_video: shutil.rmtr
