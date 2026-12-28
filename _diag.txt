@@ -1,0 +1,3 @@
+import os, sys
+def _patched_tlog(out_path, msg):
+    pass
