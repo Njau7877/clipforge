@@ -6,6 +6,9 @@ lists and try them. Up to two downloads run at the same time; the first one
 that finishes wins. The work runs in a child process, so the web server keeps
 its memory free for transcription and rendering.
 
+Timing: each step writes a line "<seconds since start> <text>" to
+<out_path>.timing.txt. The web server reads this file to show progress.
+
 Settings (environment):
   CLIPPER_PROXY_URL             use your own proxy first
   CLIPPER_DOWNLOAD_TIMEOUT      total time limit in seconds (default 900)
@@ -42,6 +45,7 @@ PROXY_SOURCES = (
 )
 MAX_CANDIDATES = 3600
 OEMBED_BATCH = 400
+_T0 = time.time()
 
 
 def _env_float(name, default):
@@ -56,6 +60,40 @@ def _env_int(name, default):
         return int(os.environ.get(name, str(default)))
     except Exception:
         return default
+
+
+def _timing_path(out_path):
+    return out_path + ".timing.txt"
+
+
+def _tlog(out_path, msg):
+    """Write one timing line. Never raise."""
+    line = f"{round(time.time() - _T0, 1)} {msg}"
+    print(line, flush=True)
+    if not out_path:
+        return
+    try:
+        with open(_timing_path(out_path), "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def timing_lines(out_path, limit=20):
+    try:
+        with open(_timing_path(out_path), encoding="utf-8") as f:
+            lines = [l.strip() for l in f if l.strip()]
+    except OSError:
+        return []
+    return lines[-limit:]
+
+
+def timing_tail(out_path, n=2):
+    return " | ".join(timing_lines(out_path, n))
+
+
+def timing_text(out_path, limit=12):
+    return "\n".join(timing_lines(out_path, limit))
 
 
 def _format():
@@ -84,6 +122,8 @@ def _clean(out_path):
     name = os.path.basename(base)
     try:
         for f in os.listdir(folder):
+            if f.endswith(".timing.txt"):
+                continue
             if f == name or f.startswith(name + "."):
                 try:
                     os.remove(os.path.join(folder, f))
@@ -184,9 +224,10 @@ def _probe_group(url, group):
     return found
 
 
-def _working_proxies(url, deadline):
+def _working_proxies(url, deadline, out_path=None):
     """Yield proxy URLs that can get the video details with yt-dlp."""
     proxies = _fetch_sources()
+    _tlog(out_path, f"sources: {len(proxies)} proxies")
     random.shuffle(proxies)
     if not proxies:
         return
@@ -195,16 +236,24 @@ def _working_proxies(url, deadline):
     probe_workers = max(1, _env_int("CLIPPER_PROXY_PROBE_WORKERS", 2))
     oembed_workers = max(1, _env_int("CLIPPER_PROXY_OEMBED_WORKERS", 60))
     seen = set()
+    batch_no = 0
     for start in range(0, min(len(proxies), MAX_CANDIDATES), OEMBED_BATCH):
         if time.time() > deadline - 30:
             return
         batch = [p for p in proxies[start:start + OEMBED_BATCH] if p not in seen]
         seen.update(batch)
+        batch_no += 1
+        t = time.time()
         passing = _oembed_batch(batch, oembed_url, oembed_workers, max(6, probe_workers * 3), deadline)
+        _tlog(out_path, f"oembed batch {batch_no}: {len(passing)} pass of {len(batch)} ({time.time() - t:.1f}s)")
         for i in range(0, len(passing), probe_workers):
             if time.time() > deadline - 30:
                 return
-            for p in _probe_group(url, passing[i:i + probe_workers]):
+            group = passing[i:i + probe_workers]
+            t = time.time()
+            found = _probe_group(url, group)
+            _tlog(out_path, f"probe: {len(found)} of {len(group)} ok ({time.time() - t:.1f}s)")
+            for p in found:
                 yield p
 
 
@@ -213,7 +262,7 @@ def _download_parallel(url, out_path, deadline):
     attempts = max(1, _env_int("CLIPPER_DOWNLOAD_ATTEMPTS", 2))
     try_seconds = _env_float("CLIPPER_DOWNLOAD_TRY_SECONDS", 240.0)
     winners = collections.deque()
-    gen = _working_proxies(url, deadline)
+    gen = _working_proxies(url, deadline, out_path)
     exhausted = False
     active = []
     counter = 0
@@ -241,6 +290,7 @@ def _download_parallel(url, out_path, deadline):
                 except Exception:
                     continue
                 active.append({"proc": proc, "tmp": tmp, "started": time.time()})
+                _tlog(out_path, f"download try{counter} start")
             if not active:
                 break
             time.sleep(1.0)
@@ -258,9 +308,13 @@ def _download_parallel(url, out_path, deadline):
                 if rc is None:
                     continue
                 active.remove(item)
+                took = time.time() - item["started"]
                 if rc == 0 and os.path.exists(item["tmp"]) and os.path.getsize(item["tmp"]) > 0:
+                    size = os.path.getsize(item["tmp"])
                     os.replace(item["tmp"], out_path)
+                    _tlog(out_path, f"download end rc=0 size={size} ({took:.1f}s)")
                     return True
+                _tlog(out_path, f"download end rc={rc} size=0 ({took:.1f}s)")
                 _clean(item["tmp"])
         return False
     finally:
@@ -274,43 +328,90 @@ def _download_parallel(url, out_path, deadline):
 
 
 def _download_direct(url, out_path, max_seconds=None):
+    global _T0
+    _T0 = time.time()
     if max_seconds is None:
         max_seconds = _env_float("CLIPPER_DOWNLOAD_TIMEOUT", 900.0)
     deadline = time.time() + max_seconds
+    try:
+        os.remove(_timing_path(out_path))
+    except OSError:
+        pass
+    _tlog(out_path, "start")
     env_proxy = proxy_from_env()
     if env_proxy:
         _clean(out_path)
-        if _ytdlp_run(url, out_path, env_proxy, timeout=min(max_seconds, 300)):
+        t = time.time()
+        ok = _ytdlp_run(url, out_path, env_proxy, timeout=min(max_seconds, 300))
+        _tlog(out_path, f"env proxy: ok={ok} ({time.time() - t:.1f}s)")
+        if ok:
+            _tlog(out_path, f"done ok total={time.time() - _T0:.1f}s")
             return True
     _clean(out_path)
-    if _ytdlp_run(url, out_path, None, timeout=min(60.0, max(15.0, deadline - time.time()))):
+    t = time.time()
+    ok = _ytdlp_run(url, out_path, None, timeout=min(60.0, max(15.0, deadline - time.time())))
+    _tlog(out_path, f"direct: ok={ok} ({time.time() - t:.1f}s)")
+    if ok:
+        _tlog(out_path, f"done ok total={time.time() - _T0:.1f}s")
         return True
     if not is_youtube(url):
         _clean(out_path)
+        _tlog(out_path, f"done fail total={time.time() - _T0:.1f}s")
         return False
+    t = time.time()
     ok = _download_parallel(url, out_path, deadline)
+    _tlog(out_path, f"proxy stage: ok={ok} ({time.time() - t:.1f}s)")
     if not ok:
         _clean(out_path)
+    _tlog(out_path, f"done {'ok' if ok else 'fail'} total={time.time() - _T0:.1f}s")
     return ok
 
 
-def download(url, out_path, max_seconds=None):
+def download(url, out_path, max_seconds=None, progress=None):
     """Save the video at url to out_path. Return True on success.
 
     The work runs in a child process, so the web server keeps its memory
-    free for transcription and rendering on small hosts.
+    free for transcription and rendering on small hosts. progress(text)
+    gets the last timing line about every 3 seconds.
     """
     if max_seconds is None:
         max_seconds = _env_float("CLIPPER_DOWNLOAD_TIMEOUT", 900.0)
     if os.environ.get("CLIPPER_DOWNLOAD_SUBPROCESS", "1") == "0":
         return _download_direct(url, out_path, max_seconds)
+    try:
+        os.remove(_timing_path(out_path))
+    except OSError:
+        pass
     cmd = [sys.executable, os.path.abspath(__file__), "--worker", url, out_path, str(max_seconds)]
     try:
-        r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                           timeout=max_seconds + 30)
-        return r.returncode == 0
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         return False
+    end = time.time() + max_seconds + 30
+    last = None
+    try:
+        while True:
+            rc = proc.poll()
+            if progress:
+                now = timing_tail(out_path, 1)
+                if now and now != last:
+                    last = now
+                    try:
+                        progress(now)
+                    except Exception:
+                        pass
+            if rc is not None:
+                return rc == 0
+            if time.time() > end:
+                proc.kill()
+                return False
+            time.sleep(3.0)
+    finally:
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":
